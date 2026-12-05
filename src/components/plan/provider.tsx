@@ -302,6 +302,15 @@ export function PlanProvider({ children }: { children: ReactNode }) {
     const account = requireUser();
     if (!account) return;
     try {
+      // A fatura pode ter parcelas vinculadas (credit_card_installments):
+      // o banco impede excluir a fatura enquanto elas existirem
+      // (foreign key installment_invoice_fk, código 23503). Apaga as
+      // parcelas da fatura primeiro e só depois a fatura.
+      const { error: installmentsError } = await liveClient(supabase)
+        .from("credit_card_installments")
+        .delete()
+        .eq("invoice_id", id);
+      if (installmentsError) throw installmentsError;
       const { error } = await liveClient(supabase)
         .from("credit_card_invoices")
         .delete()

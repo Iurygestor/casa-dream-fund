@@ -23,12 +23,18 @@
 -- with_check = (select auth.uid()) = user_id, o problema NÃO é RLS e o
 -- passo 2 abaixo não vai resolver — nesse caso, veja o erro exato do
 -- Supabase no console do navegador ao salvar o cartão.
+-- Atualização (2026-12-05): excluir a fatura órfã de R$ 97,00 falhou com
+-- foreign key 23503 — a fatura tem parcelas vinculadas em
+-- credit_card_installments (constraint installment_invoice_fk). O app agora
+-- apaga as parcelas antes da fatura (p.removeInvoice), mas se o DELETE nas
+-- parcelas for barrado por RLS, a política abaixo cobre essa tabela também.
 select schemaname, tablename, policyname, permissive, roles, cmd,
        qual, with_check
 from pg_policies
 where schemaname = 'public'
   and tablename in ('credit_cards', 'monthly_budgets',
-                    'credit_card_invoices', 'transactions')
+                    'credit_card_invoices', 'credit_card_installments',
+                    'transactions')
 order by tablename, cmd;
 
 select c.relname as tabela, c.relrowsecurity as rls_habilitado
@@ -36,7 +42,7 @@ from pg_class c
 join pg_namespace n on n.oid = c.relnamespace
 where n.nspname = 'public'
   and c.relname in ('credit_cards', 'monthly_budgets',
-                    'credit_card_invoices', 'transactions');
+                    'credit_card_invoices', 'credit_card_installments');
 
 -- PASSO 2 — conserto (só cria o que falta; rodar de novo não duplica nada).
 -- Uma política FOR ALL owner-only por tabela, no mesmo padrão das que já
@@ -45,6 +51,7 @@ where n.nspname = 'public'
 alter table public.credit_cards enable row level security;
 alter table public.monthly_budgets enable row level security;
 alter table public.credit_card_invoices enable row level security;
+alter table public.credit_card_installments enable row level security;
 
 do $$
 begin
@@ -79,6 +86,18 @@ begin
   ) then
     create policy own_credit_card_invoices
       on public.credit_card_invoices
+      for all to authenticated
+      using ((select auth.uid()) = user_id)
+      with check ((select auth.uid()) = user_id);
+  end if;
+
+  if not exists (
+    select 1 from pg_policies
+    where schemaname = 'public' and tablename = 'credit_card_installments'
+      and policyname = 'own_credit_card_installments'
+  ) then
+    create policy own_credit_card_installments
+      on public.credit_card_installments
       for all to authenticated
       using ((select auth.uid()) = user_id)
       with check ((select auth.uid()) = user_id);
