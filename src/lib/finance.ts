@@ -172,6 +172,46 @@ export const transactionSchema = z
     "Categoria inválida",
   );
 export type Transaction = z.infer<typeof transactionSchema> & { id: string };
+
+/**
+ * Formas de pagamento de uma despesa.
+ * - Cartão de crédito: a compra cai na fatura e pode ser dividida — o
+ *   servidor gera as parcelas nas faturas dos meses seguintes
+ *   (RPC generate_credit_card_installments).
+ * - Pix, débito e dinheiro: pagamento à vista, só registra a forma usada.
+ */
+export const simplePaymentMethods = ["pix", "debito", "dinheiro"] as const;
+export type SimplePaymentMethod = (typeof simplePaymentMethods)[number];
+export type TransactionPayment =
+  | { method: "credit_card"; cardId: string; installments: number }
+  | { method: SimplePaymentMethod };
+
+export const paymentMethodLabels: Record<SimplePaymentMethod | "credit_card", string> = {
+  pix: "Pix",
+  debito: "Débito",
+  dinheiro: "Dinheiro",
+  credit_card: "Cartão de crédito",
+};
+
+export function isValidInstallments(n: unknown): n is number {
+  return typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= 48;
+}
+
+/** Colunas a gravar em transactions para o pagamento escolhido. */
+export function paymentInsertFields(payment: TransactionPayment): {
+  payment_method: string;
+  credit_card_id?: string;
+  installments_total?: number;
+} {
+  if (payment.method === "credit_card") {
+    return {
+      payment_method: "credit_card",
+      credit_card_id: payment.cardId,
+      installments_total: payment.installments,
+    };
+  }
+  return { payment_method: payment.method };
+}
 export const backupSchema = z.object({
   version: z.literal(1),
   settings: settingsSchema,

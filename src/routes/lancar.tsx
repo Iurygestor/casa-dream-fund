@@ -47,7 +47,9 @@ function LaunchForm({ initialType, initialReceivable }: { initialType: Transacti
     [category, setCategory] = useState<(typeof categories)[number]>("Aluguel"),
     [description, setDescription] = useState(""),
     [receivableSource, setReceivableSource] = useState(""),
-    [paymentMethod, setPaymentMethod] = useState<"none" | "credit_card">("none"),
+    [paymentMethod, setPaymentMethod] = useState<
+      "none" | "pix" | "debito" | "dinheiro" | "credit_card"
+    >("none"),
     [creditCardId, setCreditCardId] = useState(p.creditCards[0]?.id ?? ""),
     [installments, setInstallments] = useState("1"),
     [depositBonus, setDepositBonus] = useState(false),
@@ -93,7 +95,9 @@ function LaunchForm({ initialType, initialReceivable }: { initialType: Transacti
       depositBonus,
       type === "despesa" && paymentMethod === "credit_card"
         ? { method: "credit_card", cardId: selectedCardId, installments: installmentCount }
-        : undefined,
+        : type === "despesa" && paymentMethod !== "none"
+          ? { method: paymentMethod }
+          : undefined,
     );
     setBusy(false);
     if (saved) await navigate({ to: "/", search: { month: date.slice(0, 7) } });
@@ -196,9 +200,16 @@ function LaunchForm({ initialType, initialReceivable }: { initialType: Transacti
                   Forma de pagamento
                   <select
                     value={paymentMethod}
-                    onChange={(e) => setPaymentMethod(e.target.value as "none" | "credit_card")}
+                    onChange={(e) =>
+                      setPaymentMethod(
+                        e.target.value as "none" | "pix" | "debito" | "dinheiro" | "credit_card",
+                      )
+                    }
                   >
                     <option value="none">Não informado</option>
+                    <option value="pix">Pix</option>
+                    <option value="debito">Débito</option>
+                    <option value="dinheiro">Dinheiro</option>
                     {p.creditCards.length > 0 && <option value="credit_card">Cartão de crédito</option>}
                   </select>
                 </label>

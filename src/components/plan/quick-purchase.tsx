@@ -2,7 +2,13 @@ import { useEffect, useMemo, useState } from "react";
 import { Check, ShoppingCart } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { usePlan } from "@/components/plan/provider";
-import { categories, isoDate, parseDecimal } from "@/lib/finance";
+import {
+  categories,
+  isValidInstallments,
+  isoDate,
+  parseDecimal,
+  type TransactionPayment,
+} from "@/lib/finance";
 import {
   loadQuickCategoryRules,
   loadQuickPurchasePrefs,
@@ -27,8 +33,11 @@ export function QuickPurchase() {
   const [category, setCategory] = useState<Category>(() => loadQuickPurchasePrefs(userId).category);
   const [payment, setPayment] = useState<string>(() => {
     const prefs = loadQuickPurchasePrefs(userId);
-    return prefs.payment === "card" && prefs.cardId ? `card:${prefs.cardId}` : "pix";
+    return prefs.payment === "card" && prefs.cardId ? `card:${prefs.cardId}` : prefs.payment;
   });
+  const [installments, setInstallments] = useState<number>(
+    () => loadQuickPurchasePrefs(userId).installments,
+  );
   const [categoryTouched, setCategoryTouched] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -37,7 +46,8 @@ export function QuickPurchase() {
     if (!p.user || amount || description) return;
     const prefs = loadQuickPurchasePrefs(p.user.id);
     setCategory(prefs.category);
-    setPayment(prefs.payment === "card" && prefs.cardId ? `card:${prefs.cardId}` : "pix");
+    setPayment(prefs.payment === "card" && prefs.cardId ? `card:${prefs.cardId}` : prefs.payment);
+    setInstallments(prefs.installments);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.user?.id]);
 
@@ -56,7 +66,16 @@ export function QuickPurchase() {
   const paymentIsValidCard =
     selectedCardId !== "" && p.creditCards.some((card) => card.id === selectedCardId);
   // Um cartão salvo que não existe mais volta a exibir Pix no seletor.
-  const paymentValue = payment === "pix" || paymentIsValidCard ? payment : "pix";
+  const paymentValue =
+    payment === "pix" || payment === "debito" || payment === "dinheiro" || paymentIsValidCard
+      ? payment
+      : "pix";
+  const installmentCount = isValidInstallments(installments) ? installments : 1;
+  const quickPayment: TransactionPayment | undefined = paymentIsValidCard
+    ? { method: "credit_card", cardId: selectedCardId, installments: installmentCount }
+    : paymentValue === "pix" || paymentValue === "debito" || paymentValue === "dinheiro"
+      ? { method: paymentValue }
+      : undefined;
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -72,17 +91,20 @@ export function QuickPurchase() {
         description: description.trim() || category,
       },
       false,
-      paymentIsValidCard
-        ? { method: "credit_card", cardId: selectedCardId, installments: 1 }
-        : undefined,
+      quickPayment,
     );
     setBusy(false);
     if (!saved) return;
     if (p.user) {
       saveQuickPurchasePrefs(p.user.id, {
         category,
-        payment: paymentIsValidCard ? "card" : "pix",
+        payment: paymentIsValidCard
+          ? "card"
+          : paymentValue === "debito" || paymentValue === "dinheiro"
+            ? paymentValue
+            : "pix",
         cardId: paymentIsValidCard ? selectedCardId : null,
+        installments: installmentCount,
       });
     }
     setAmount("");
@@ -151,6 +173,8 @@ export function QuickPurchase() {
               aria-label="Forma de pagamento"
             >
               <option value="pix">Pix</option>
+              <option value="debito">Débito</option>
+              <option value="dinheiro">Dinheiro</option>
               {p.creditCards.map((card) => (
                 <option key={card.id} value={`card:${card.id}`}>
                   Cartão {card.name}
@@ -159,7 +183,28 @@ export function QuickPurchase() {
               ))}
             </select>
           </label>
+          {paymentIsValidCard && (
+            <label>
+              Parcelas
+              <select
+                value={installmentCount}
+                onChange={(event) => setInstallments(Number(event.target.value))}
+                aria-label="Número de parcelas"
+              >
+                {Array.from({ length: 48 }, (_, i) => i + 1).map((count) => (
+                  <option key={count} value={count}>
+                    {count}x {count === 1 ? "à vista" : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
         </div>
+        {paymentIsValidCard && installmentCount > 1 && (
+          <p className="subtle-note" role="status">
+            O valor será dividido em {installmentCount}x e lançado nas faturas dos próximos meses.
+          </p>
+        )}
         {suggestion && suggestion === category && description.trim().length >= 3 && (
           <p className="subtle-note" role="status">
             Categoria sugerida: <strong>{suggestion}</strong> — troque acima se não for essa.

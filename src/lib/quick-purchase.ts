@@ -1,4 +1,4 @@
-import { categories, type Transaction } from "@/lib/finance";
+import { categories, isValidInstallments, type Transaction } from "@/lib/finance";
 import {
   loadCategorizationRules,
   suggestCategory,
@@ -7,18 +7,20 @@ import {
 
 export type Category = (typeof categories)[number];
 
-export type QuickPurchasePayment = "pix" | "card";
+export type QuickPurchasePayment = "pix" | "debito" | "dinheiro" | "card";
 
 export type QuickPurchasePrefs = {
   category: Category;
   payment: QuickPurchasePayment;
   cardId: string | null;
+  installments: number;
 };
 
 export const DEFAULT_QUICK_PURCHASE_PREFS: QuickPurchasePrefs = {
   category: "Outros",
   payment: "pix",
   cardId: null,
+  installments: 1,
 };
 
 const storageKey = (userId: string) => `grana:quick-purchase:${userId}`;
@@ -27,10 +29,16 @@ function isCategory(value: unknown): value is Category {
   return typeof value === "string" && (categories as readonly string[]).includes(value);
 }
 
+function isQuickPayment(value: unknown): value is QuickPurchasePayment {
+  return (
+    value === "pix" || value === "debito" || value === "dinheiro" || value === "card"
+  );
+}
+
 /**
- * Última categoria e forma de pagamento usadas na compra rápida, por
- * usuário. Retorna os padrões (categoria "Outros", Pix) quando não há
- * nada salvo ou o conteúdo está corrompido.
+ * Última categoria, forma de pagamento e parcelamento usados na compra
+ * rápida, por usuário. Retorna os padrões (categoria "Outros", Pix, à vista)
+ * quando não há nada salvo ou o conteúdo está corrompido.
  */
 export function loadQuickPurchasePrefs(userId: string): QuickPurchasePrefs {
   try {
@@ -42,8 +50,11 @@ export function loadQuickPurchasePrefs(userId: string): QuickPurchasePrefs {
     const record = parsed as Record<string, unknown>;
     return {
       category: isCategory(record["category"]) ? record["category"] : "Outros",
-      payment: record["payment"] === "card" ? "card" : "pix",
+      payment: isQuickPayment(record["payment"]) ? record["payment"] : "pix",
       cardId: typeof record["cardId"] === "string" ? record["cardId"] : null,
+      installments: isValidInstallments(record["installments"])
+        ? record["installments"]
+        : 1,
     };
   } catch {
     return DEFAULT_QUICK_PURCHASE_PREFS;
