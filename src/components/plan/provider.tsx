@@ -68,6 +68,7 @@ type PlanContext = {
     payment?: { method: "credit_card"; cardId: string; installments: number },
   ) => Promise<boolean>;
   remove: (id: string) => Promise<void>;
+  removeInvoice: (id: string) => Promise<void>;
   updateTransaction: (id: string, values: Pick<Transaction, "date" | "amount" | "description" | "type" | "category">) => Promise<void>;
   removeBudgetCategory: (month: string, category: string) => Promise<void>;
   saveBudget: (
@@ -294,6 +295,23 @@ export function PlanProvider({ children }: { children: ReactNode }) {
       // Antes, uma falha aqui não mostrava nada: o botão só ficava em
       // "Aguarde…" e parecia que excluir não funcionava.
       toast.error(`Não foi possível excluir. ${describeError(error)}`);
+      throw error;
+    }
+  };
+  const removeInvoice = async (id: string) => {
+    const account = requireUser();
+    if (!account) return;
+    try {
+      const { error } = await liveClient(supabase)
+        .from("credit_card_invoices")
+        .delete()
+        .eq("user_id", account.id)
+        .eq("id", id);
+      if (error) throw error;
+      await invalidate();
+      toast.success("Fatura excluída.");
+    } catch (error) {
+      toast.error(`Não foi possível excluir a fatura. ${describeError(error)}`);
       throw error;
     }
   };
@@ -533,6 +551,7 @@ export function PlanProvider({ children }: { children: ReactNode }) {
         },
         add,
         remove,
+        removeInvoice,
         updateTransaction,
         removeBudgetCategory,
         saveBudget,
