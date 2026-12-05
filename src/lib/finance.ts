@@ -18,6 +18,7 @@ export const categories = [
 export const types = ["despesa", "recebimento", "bonus", "aporte", "retirada"] as const;
 export type TransactionType = (typeof types)[number];
 export const RECEIVABLE_PREFIX = "[A RECEBER] ";
+export const BILL_SETTLEMENT_PREFIX = "Baixa de conta: ";
 export function receivableDetails(raw: string) {
   const value = raw.startsWith(RECEIVABLE_PREFIX) ? raw.slice(RECEIVABLE_PREFIX.length).trim() : raw.trim();
   if (!value.startsWith("Fonte: ")) return { source: "Fonte não informada", description: value || "Valor a receber" };
@@ -28,6 +29,70 @@ export function receivableDetails(raw: string) {
     description: value.slice(separator + 3).trim() || "Valor a receber",
   };
 }
+
+/**
+ * Lógica do backfill de `docs/migration-transaction-status.md`, em forma pura
+ * e testável — o SQL do documento implementa exatamente estas mesmas regras:
+ * `"[A RECEBER] Fonte: X | ..."` vira `status='receivable', source=X`;
+ * `"Baixa de conta: ..."` vira `kind='bill_settlement'`.
+ * Diferente de `receivableDetails()`, aqui a fonte ausente vira `null`
+ * (e não "Fonte não informada"), igual ao SQL.
+ */
+export function backfillTransactionFields(description: string): {
+  status: "receivable" | null;
+  kind: "bill_settlement" | null;
+  source: string | null;
+} {
+  if (description.startsWith(RECEIVABLE_PREFIX)) {
+    const rest = description.slice(RECEIVABLE_PREFIX.length);
+    let source: string | null = null;
+    if (rest.startsWith("Fonte: ")) {
+      const after = rest.slice("Fonte: ".length);
+      const separator = after.indexOf(" | ");
+      source = (separator < 0 ? after : after.slice(0, separator)).trim() || null;
+    }
+    return { status: "receivable", kind: null, source };
+  }
+  if (description.startsWith(BILL_SETTLEMENT_PREFIX)) {
+    return { status: null, kind: "bill_settlement", source: null };
+  }
+  return { status: null, kind: null, source: null };
+}
+
+export type NormalizedTransaction = Transaction & {
+  status: "receivable" | "received" | null;
+  kind: "bill_settlement" | null;
+  source: string | null;
+  /** Descrição sem o prefixo `"[A RECEBER] Fonte: X | "` (quando houver). */
+  cleanDescription: string;
+};
+
+/**
+ * Resolve `status` / `kind` / `source` de uma transação. Prefere as colunas
+ * próprias quando presentes (não-nulas) e cai para o parse por prefixo da
+ * descrição quando ausentes — ou seja, comporta-se de forma idêntica para
+ * todos os dados atuais, que ainda não têm as colunas preenchidas.
+ * Não muda `description`: o prefixo continua lá até a limpeza documentada em
+ * `docs/migration-transaction-status.md` (passo "depois da migration").
+ */
+export function normalizeTransaction(t: Transaction): NormalizedTransaction {
+  const legacy = backfillTransactionFields(t.description);
+  const status = t.status ?? legacy.status;
+  const kind = t.kind ?? legacy.kind;
+  const source = t.source ?? legacy.source;
+  const cleanDescription =
+    status === "receivable" && t.description.startsWith(RECEIVABLE_PREFIX)
+      ? receivableDetails(t.description).description
+      : t.description;
+  return { ...t, status, kind, source, cleanDescription };
+}
+
+/** Verdadeiro quando a transação é uma conta a receber pendente. */
+export const isReceivable = (t: Transaction) => normalizeTransaction(t).status === "receivable";
+
+/** Verdadeiro quando a transação é uma baixa de conta do orçamento do mês. */
+export const isBillSettlement = (t: Transaction) =>
+  normalizeTransaction(t).kind === "bill_settlement";
 export const typeLabels: Record<TransactionType, string> = {
   despesa: "Despesa",
   recebimento: "Recebimento",
@@ -79,6 +144,13 @@ export const transactionSchema = z
     amount: z.number().finite().positive(),
     category: z.enum(categories).nullable(),
     description: z.string().max(500),
+    // Colunas próprias (migration em `docs/migration-transaction-status.md`).
+    // Opcionais E anuláveis de propósito: o `select` do provider ainda NÃO as
+    // busca (elas podem não existir no banco ao vivo) e as linhas antigas
+    // terão NULL até o backfill. Quando presentes, vencem o parse por prefixo.
+    status: z.enum(["receivable", "received"]).nullable().optional(),
+    kind: z.enum(["bill_settlement"]).nullable().optional(),
+    source: z.string().max(120).nullable().optional(),
   })
   .refine(
     (t) => (t.type === "despesa" ? t.category !== null : t.category === null),
@@ -177,28 +249,10 @@ export function projection(s: Settings, rows: Transaction[], simulated: number, 
     realNow = reserveBalance(s, rows, today) ?? s.initial_balance;
   let original = s.initial_balance,
     future = realNow;
-  // Include all days between today and the first displayed month when the app starts before December.
-  if (currentMonth < "2026-12") {
-    future *= Math.pow(1 + s.daily_rate / 100, dayDifference(today, monthEnd(currentMonth)));
-    future += Math.max(
-      0,
-      plannedDeposit(currentMonth, s) -
-        monthlyTotals(
-          rows.filter((t) => t.date <= today),
-          currentMonth,
-        ).deposit,
-    );
-    for (let month = shiftMonth(currentMonth, 1); month < "2026-12"; month = shiftMonth(month, 1)) {
-      future =
-        future *
-          Math.pow(1 + s.daily_rate / 100, dayDifference(`${month}-01`, monthEnd(month)) + 1) +
-        (month >= s.deposit_start ? simulated : 0);
-    }
-  }
   const points = Array.from({ length: 61 }, (_, i) => {
-    const month = shiftMonth("2026-12", i),
+    const month = shiftMonth(currentMonth, i),
       end = monthEnd(month);
-    // December is the opening point; January is the first of 60 monthly compounding periods.
+    // The current month is the opening point; the next month is the first of 60 monthly compounding periods.
     if (i > 0)
       original = original * Math.pow(1 + s.daily_rate / 100, 30) + plannedDeposit(month, s);
     let estimated: number | null = null;
@@ -232,7 +286,7 @@ export function projection(s: Settings, rows: Transaction[], simulated: number, 
     let plan = s.initial_balance,
       estimate = realNow;
     for (let i = 1; i <= months; i++) {
-      const m = shiftMonth("2026-12", i);
+      const m = shiftMonth(currentMonth, i);
       plan = plan * Math.pow(1 + s.daily_rate / 100, 30) + plannedDeposit(m, s);
       const fm = shiftMonth(currentMonth, i);
       estimate =

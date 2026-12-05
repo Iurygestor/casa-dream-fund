@@ -1,8 +1,9 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useState, useRef } from "react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useState, useRef, useEffect } from "react";
 import {
   UserRound,
   SlidersHorizontal,
+  CalendarDays,
   Download,
   Upload,
   Trash2,
@@ -12,13 +13,54 @@ import {
   Save,
   LogOut,
   ShieldCheck,
+  FileText,
+  Repeat,
+  Plus,
+  Pencil,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { usePlan } from "@/components/plan/provider";
 import { PageHeading, Confirm, CloudNotice } from "@/components/plan/shared";
-import { parseDecimal, settingsSchema, isoDate, type Settings } from "@/lib/finance";
+import {
+  parseDecimal,
+  settingsSchema,
+  isoDate,
+  categories,
+  typeLabels,
+  money,
+  type Settings,
+  type TransactionType,
+} from "@/lib/finance";
 import { pageHead } from "@/lib/metadata";
 import { createCsv, csvHeaders, parseCsvImport, type CsvImportData } from "@/lib/csv";
+import {
+  parseStatementCsv,
+  parseStatementOfx,
+  statementRowToTransaction,
+  type StatementParseResult,
+  type StatementRow,
+  type Category,
+} from "@/lib/statement";
+import {
+  createRecurringRule,
+  recurringDue,
+  generateRecurringTransactions,
+  loadRecurringRules,
+  saveRecurringRules,
+  type RecurringRule,
+} from "@/lib/recurring";
+import {
+  suggestCategory,
+  learnFromCorrection,
+  loadCategorizationRules,
+  saveCategorizationRules,
+} from "@/lib/categorization";
+import { getPlanForUser, PRO_TIER } from "@/lib/plans";
+import {
+  isAnalyticsEnabled,
+  setAnalyticsEnabled,
+  loadAnalyticsEvents,
+} from "@/lib/analytics";
 import { toast } from "sonner";
 export const Route = createFileRoute("/ajustes")({
   head: () =>
@@ -34,6 +76,433 @@ function SettingsPage() {
     <SettingsForm key={`${p.user?.id ?? "guest"}-${JSON.stringify(p.settings)}-${p.displayName}`} />
   );
 }
+
+/** Importação manual de extrato/fatura (CSV/OFX) com prévia, categoria sugerida e deduplicação. */
+function StatementImportSection() {
+  const p = usePlan(),
+    input = useRef<HTMLInputElement>(null),
+    [fileName, setFileName] = useState(""),
+    [parsed, setParsed] = useState<StatementParseResult | null>(null),
+    [rows, setRows] = useState<StatementRow[]>([]),
+    [suggested, setSuggested] = useState<(Category | null)[]>([]),
+    [selected, setSelected] = useState<boolean[]>([]),
+    [busy, setBusy] = useState(false),
+    [lastResult, setLastResult] = useState<{ inserted: number; duplicates: number } | null>(null);
+  async function readFile(file: File | undefined) {
+    if (!file) return;
+    setLastResult(null);
+    try {
+      const text = await file.text();
+      const result = file.name.toLowerCase().endsWith(".ofx") || text.includes("<OFX")
+        ? parseStatementOfx(text)
+        : parseStatementCsv(text);
+      const rules = p.user ? loadCategorizationRules(p.user.id) : [];
+      setParsed(result);
+      setFileName(file.name);
+      setRows(
+        result.rows.map((row) => ({
+          ...row,
+          category:
+            row.amount < 0
+              ? (suggestCategory(row.description, rules, p.transactions).category ?? row.category)
+              : null,
+        })),
+      );
+      setSuggested(
+        result.rows.map((row) =>
+          row.amount < 0
+            ? (suggestCategory(row.description, rules, p.transactions).category ?? null)
+            : null,
+        ),
+      );
+      setSelected(result.rows.map(() => true));
+      if (!result.rows.length && result.errors.length)
+        toast.error("Nenhuma linha válida no arquivo. Confira os erros abaixo.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível ler o arquivo.");
+    }
+    if (input.current) input.current.value = "";
+  }
+  async function confirmImport() {
+    if (!p.user) {
+      p.setAuthOpen(true);
+      return;
+    }
+    const chosen = rows.filter((_, i) => selected[i]);
+    if (!chosen.length) {
+      toast.error("Selecione ao menos uma linha para importar.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const transactions = chosen.map((row) => statementRowToTransaction(row));
+      const result = await p.importStatement(transactions);
+      // Aprende com as categorias corrigidas na prévia.
+      const rules = loadCategorizationRules(p.user.id);
+      let updated = rules;
+      chosen.forEach((row) => {
+        const originalIndex = rows.indexOf(row);
+        if (row.amount < 0 && row.category && suggested[originalIndex] !== row.category)
+          updated = learnFromCorrection(row.description, suggested[originalIndex] ?? null, row.category, updated);
+      });
+      if (updated !== rules) saveCategorizationRules(p.user.id, updated);
+      setLastResult(result);
+      toast.success(`Extrato importado: ${result.inserted} novos; ${result.duplicates} duplicados ignorados.`);
+      setParsed(null);
+      setRows([]);
+      setSuggested([]);
+      setSelected([]);
+      setFileName("");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Falha ao importar o extrato.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="panel settings-panel">
+      <h2>
+        <FileText size={17} />
+        Importar extrato
+      </h2>
+      <p className="subtle-note">Envie o extrato da conta ou a fatura do cartão em CSV ou OFX. Linhas já lançadas são ignoradas automaticamente.</p>
+      <p className="subtle-note">CSV: colunas data, descrição e valor (pt-BR, com sinal ou coluna débito/crédito). OFX: formato padrão dos bancos.</p>
+      <div className="settings-action">
+        <Upload size={19} />
+        <div><strong>Enviar extrato ou fatura</strong><p>{fileName || "Arquivo .csv ou .ofx"}</p></div>
+        <Button variant="outline" size="sm" onClick={() => { if (!p.user) { p.setAuthOpen(true); return; } input.current?.click(); }}>Escolher arquivo</Button>
+        <input ref={input} type="file" accept=".csv,.ofx,text/csv,application/ofx" className="hidden" onChange={(e) => void readFile(e.target.files?.[0])} />
+      </div>
+      {parsed && parsed.errors.length > 0 && (
+        <div className="mt-3 rounded-lg border border-destructive/40 p-3" role="alert">
+          <strong className="text-sm">{parsed.errors.length} linha(s) ignorada(s) por erro.</strong>
+          <ul className="mt-2 list-disc pl-5 text-sm">
+            {parsed.errors.slice(0, 10).map((error, i) => <li key={i}>Linha {error.line}: {error.message}</li>)}
+          </ul>
+          {parsed.errors.length > 10 && <p className="subtle-note">Exibindo os primeiros 10 erros.</p>}
+        </div>
+      )}
+      {rows.length > 0 && (
+        <div className="statement-preview">
+          <p className="subtle-note">Prévia: {rows.length} linha(s) · {selected.filter(Boolean).length} selecionada(s). Ajuste a categoria antes de importar.</p>
+          <div className="statement-list">
+            {rows.map((row, i) => (
+              <div className="statement-row" key={i}>
+                <input
+                  type="checkbox"
+                  checked={selected[i] ?? false}
+                  onChange={(e) => setSelected((s) => s.map((value, j) => (j === i ? e.target.checked : value)))}
+                  aria-label={`Importar ${row.description}`}
+                />
+                <div className="statement-main">
+                  <strong>{row.description}</strong>
+                  <span>{new Date(`${row.date}T12:00:00`).toLocaleDateString("pt-BR")}</span>
+                </div>
+                {row.amount < 0 ? (
+                  <select
+                    value={row.category ?? ""}
+                    onChange={(e) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, category: (e.target.value || null) as Category | null } : r)))}
+                    aria-label={`Categoria de ${row.description}`}
+                  >
+                    <option value="">Sem categoria</option>
+                    {categories.map((c) => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className="statement-type">Recebimento</span>
+                )}
+                <strong className={row.amount < 0 ? "statement-amount negative" : "statement-amount positive"}>
+                  {row.amount < 0 ? "− " : "+ "}{money(Math.abs(row.amount))}
+                </strong>
+              </div>
+            ))}
+          </div>
+          <div className="settings-save">
+            <Button onClick={() => void confirmImport()} disabled={busy || !selected.some(Boolean)}>
+              {busy ? "Importando…" : `Importar selecionadas (${selected.filter(Boolean).length})`}
+            </Button>
+          </div>
+        </div>
+      )}
+      {lastResult && (
+        <p className="subtle-note" role="status">Última importação: {lastResult.inserted} lançamento(s) novo(s); {lastResult.duplicates} duplicado(s) ignorado(s).</p>
+      )}
+    </section>
+  );
+}
+
+/** Lançamentos recorrentes (aluguel, assinaturas etc.), salvos por usuário em localStorage. */
+function RecurringSection() {
+  const p = usePlan(),
+    month = isoDate().slice(0, 7),
+    [rules, setRules] = useState<RecurringRule[]>([]),
+    [description, setDescription] = useState(""),
+    [amount, setAmount] = useState(""),
+    [type, setType] = useState<TransactionType>("despesa"),
+    [category, setCategory] = useState<Category>("Aluguel"),
+    [day, setDay] = useState("10"),
+    [editingId, setEditingId] = useState<string | null>(null),
+    [generateOpen, setGenerateOpen] = useState(false),
+    [deletingId, setDeletingId] = useState<string | null>(null),
+    [busy, setBusy] = useState(false);
+  useEffect(() => {
+    setRules(p.user ? loadRecurringRules(p.user.id) : []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.user?.id]);
+  const persist = (next: RecurringRule[]) => {
+    setRules(next);
+    if (p.user) saveRecurringRules(p.user.id, next);
+  };
+  const due = recurringDue(rules, month);
+  function resetForm() {
+    setDescription("");
+    setAmount("");
+    setType("despesa");
+    setCategory("Aluguel");
+    setDay("10");
+    setEditingId(null);
+  }
+  function saveRule(e: React.FormEvent) {
+    e.preventDefault();
+    if (!p.user) {
+      p.setAuthOpen(true);
+      return;
+    }
+    try {
+      const created = createRecurringRule({
+        description,
+        amount: parseDecimal(amount),
+        category: type === "despesa" ? category : null,
+        type,
+        dayOfMonth: Number(day),
+      });
+      if (editingId) {
+        const current = rules.find((rule) => rule.id === editingId);
+        if (!current) return;
+        persist(rules.map((rule) => (rule.id === editingId ? { ...created, id: current.id, active: current.active, lastGeneratedMonth: current.lastGeneratedMonth } : rule)));
+        toast.success("Regra atualizada");
+      } else {
+        persist([...rules, created]);
+        toast.success("Regra criada");
+      }
+      resetForm();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Dados da regra inválidos.");
+    }
+  }
+  function startEdit(rule: RecurringRule) {
+    setEditingId(rule.id);
+    setDescription(rule.description);
+    setAmount(String(rule.amount).replace(".", ","));
+    setType(rule.type);
+    setCategory(rule.category ?? "Aluguel");
+    setDay(String(rule.dayOfMonth));
+  }
+  async function confirmGenerate() {
+    if (!p.user) return;
+    setBusy(true);
+    try {
+      const generated = generateRecurringTransactions(rules, month);
+      const result = await p.importStatement(generated.transactions);
+      persist(generated.rules);
+      toast.success(`Lançamentos gerados: ${result.inserted} novos; ${result.duplicates} já existiam.`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Falha ao gerar os lançamentos.");
+    } finally {
+      setBusy(false);
+      setGenerateOpen(false);
+    }
+  }
+  return (
+    <section className="panel settings-panel">
+      <h2>
+        <Repeat size={17} />
+        Lançamentos recorrentes
+      </h2>
+      <p className="subtle-note">Aluguel, assinaturas e outros valores fixos do mês. Gere os lançamentos deste mês com um toque — regras já geradas não se repetem.</p>
+      <form className="form-stack recurring-form" onSubmit={saveRule}>
+        <label>
+          Descrição
+          <input value={description} onChange={(e) => setDescription(e.target.value)} maxLength={120} placeholder="Ex.: Aluguel" required />
+        </label>
+        <div className="field-grid">
+          <label>
+            Valor (R$)
+            <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0,00" required />
+          </label>
+          <label>
+            Dia do mês
+            <input inputMode="numeric" type="number" min={1} max={31} value={day} onChange={(e) => setDay(e.target.value)} required />
+          </label>
+        </div>
+        <div className="field-grid">
+          <label>
+            Tipo
+            <select value={type} onChange={(e) => setType(e.target.value as TransactionType)}>
+              {(["despesa", "recebimento", "aporte"] as const).map((t) => (
+                <option key={t} value={t}>{typeLabels[t]}</option>
+              ))}
+            </select>
+          </label>
+          {type === "despesa" && (
+            <label>
+              Categoria
+              <select value={category} onChange={(e) => setCategory(e.target.value as Category)}>
+                {categories.map((c) => (
+                  <option key={c}>{c}</option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+        <div className="settings-save">
+          {editingId && (
+            <Button type="button" variant="outline" onClick={resetForm}>Cancelar edição</Button>
+          )}
+          <Button type="submit">
+            <Plus size={16} />
+            {editingId ? "Atualizar regra" : "Adicionar regra"}
+          </Button>
+        </div>
+      </form>
+      {rules.length > 0 && (
+        <div className="recurring-list">
+          {rules.map((rule) => (
+            <div className="recurring-row" key={rule.id}>
+              <input
+                type="checkbox"
+                checked={rule.active}
+                onChange={(e) => persist(rules.map((r) => (r.id === rule.id ? { ...r, active: e.target.checked } : r)))}
+                aria-label={`Ativar regra ${rule.description}`}
+                title="Regra ativa"
+              />
+              <div className="recurring-main">
+                <strong>{rule.description}</strong>
+                <span>{typeLabels[rule.type]}{rule.category ? ` · ${rule.category}` : ""} · dia {rule.dayOfMonth}{rule.lastGeneratedMonth === month ? " · já gerado neste mês" : ""}</span>
+              </div>
+              <strong>{money(rule.amount)}</strong>
+              <Button variant="ghost" size="icon" title="Editar regra" aria-label={`Editar regra ${rule.description}`} onClick={() => startEdit(rule)}>
+                <Pencil size={15} />
+              </Button>
+              <Button variant="ghost" size="icon" title="Excluir regra" aria-label={`Excluir regra ${rule.description}`} onClick={() => setDeletingId(rule.id)}>
+                <Trash2 size={15} className="danger-action" />
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="settings-action">
+        <Repeat size={19} />
+        <div><strong>Gerar lançamentos deste mês</strong><p>{due.length === 0 ? "Nenhuma regra devida neste mês." : `${due.length} regra(s) devida(s) em ${month}.`}</p></div>
+        <Button variant="outline" size="sm" disabled={due.length === 0 || busy} onClick={() => setGenerateOpen(true)}>Gerar</Button>
+      </div>
+      <Confirm
+        open={generateOpen}
+        onOpenChange={setGenerateOpen}
+        title="Gerar lançamentos deste mês?"
+        description={due.length ? due.map((rule) => `${rule.description} — ${money(rule.amount)} (dia ${rule.dayOfMonth})`).join("\n") : ""}
+        label={busy ? "Gerando…" : "Gerar lançamentos"}
+        onConfirm={confirmGenerate}
+      />
+      <Confirm
+        open={deletingId !== null}
+        onOpenChange={(open) => { if (!open) setDeletingId(null); }}
+        title="Excluir regra recorrente?"
+        description="Os lançamentos já gerados por ela não serão apagados."
+        label="Excluir regra"
+        onConfirm={async () => {
+          if (deletingId) persist(rules.filter((rule) => rule.id !== deletingId));
+          setDeletingId(null);
+        }}
+      />
+    </section>
+  );
+}
+/** Seu plano (Free hoje) e os documentos do produto. */
+function PlanSection() {
+  const plan = getPlanForUser();
+  return (
+    <section className="panel settings-panel">
+      <h2>
+        <ShieldCheck size={17} />
+        Seu plano
+      </h2>
+      <p className="subtle-note">
+        Você está no plano <strong>{plan.name}</strong> ({plan.priceLabel}).
+      </p>
+      <ul className="list-disc pl-5 text-sm">
+        {plan.features.map((feature) => (
+          <li key={feature}>{feature}</li>
+        ))}
+      </ul>
+      <p className="subtle-note">
+        O plano <strong>{PRO_TIER.name}</strong> ({PRO_TIER.priceLabel}) inclui importação
+        automática do banco, alertas avançados, agente financeiro e metas múltiplas. O preço
+        ainda será definido.
+      </p>
+      <p className="subtle-note">
+        <Link to="/termos">Termos de uso</Link> · <Link to="/privacidade">Política de privacidade</Link>
+      </p>
+    </section>
+  );
+}
+
+/** Métricas de uso: opt-in, desligado por padrão, só log local, sem envio externo. */
+function MetricsSection() {
+  const p = usePlan(),
+    [enabled, setEnabled] = useState(false),
+    [eventCount, setEventCount] = useState(0);
+  useEffect(() => {
+    if (!p.user) {
+      setEnabled(false);
+      setEventCount(0);
+      return;
+    }
+    setEnabled(isAnalyticsEnabled(p.user.id));
+    setEventCount(loadAnalyticsEvents(p.user.id).length);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.user?.id]);
+  function toggle(checked: boolean) {
+    if (!p.user) {
+      p.setAuthOpen(true);
+      return;
+    }
+    setAnalyticsEnabled(p.user.id, checked);
+    setEnabled(checked);
+    if (checked) {
+      toast.success("Métricas ativadas. Os eventos ficam só neste navegador.");
+    }
+    setEventCount(loadAnalyticsEvents(p.user.id).length);
+  }
+  return (
+    <section className="panel settings-panel">
+      <h2>
+        <ShieldCheck size={17} />
+        Métricas de uso (opcional)
+      </h2>
+      <p className="subtle-note">
+        Ajude a melhorar o Grana registrando eventos básicos (conta criada, primeiro
+        lançamento, primeiro orçamento, retorno na segunda semana). Tudo fica só neste
+        navegador — nenhum dado é enviado para fora. Desligado por padrão.
+      </p>
+      <div className="settings-action">
+        <ShieldCheck size={19} />
+        <div>
+          <strong>Registrar métricas de uso</strong>
+          <p>{eventCount === 0 ? "Nenhum evento registrado." : `${eventCount} evento(s) registrado(s) localmente.`}</p>
+        </div>
+        <input
+          type="checkbox"
+          checked={enabled}
+          onChange={(e) => toggle(e.target.checked)}
+          aria-label="Registrar métricas de uso"
+        />
+      </div>
+    </section>
+  );
+}
+
 function SettingsForm() {
   const p = usePlan(),
     csvInput = useRef<HTMLInputElement>(null),
@@ -250,6 +719,11 @@ function SettingsForm() {
                 <div><strong>Exportar todos os dados em CSV</strong><p>Configurações, lançamentos e orçamentos.</p></div>
                 <Button variant="outline" size="sm" onClick={exportCsv} disabled={p.loading}>Exportar CSV</Button>
               </div>
+              <div className="settings-action">
+                <CalendarDays size={19} />
+                <div><strong>Orçamento mensal</strong><p>Receita prevista, origens de receita e despesas por categoria.</p></div>
+                <Button variant="outline" size="sm" asChild><Link to="/orcamento">Abrir orçamento</Link></Button>
+              </div>
             </div>
             <div className="settings-action">
               <Trash2 size={19} className="danger-action" />
@@ -274,6 +748,10 @@ function SettingsForm() {
               </Button>
             </div>
           </section>
+          <StatementImportSection />
+          <RecurringSection />
+          <PlanSection />
+          <MetricsSection />
           <section className="panel settings-panel">
             <h2>
               <Smartphone size={17} />

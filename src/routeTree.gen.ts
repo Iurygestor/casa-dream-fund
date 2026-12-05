@@ -10,17 +10,27 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AgenteRouteImport } from './routes/agente'
 import { Route as AjustesRouteImport } from './routes/ajustes'
 import { Route as AuthRouteImport } from './routes/auth'
-import { Route as LancarRouteImport } from './routes/lancar'
+import { Route as BancoRouteImport } from './routes/banco'
 import { Route as FaturasRouteImport } from './routes/faturas'
+import { Route as LancarRouteImport } from './routes/lancar'
+import { Route as OrcamentoRouteImport } from './routes/orcamento'
+import { Route as PrivacidadeRouteImport } from './routes/privacidade'
 import { Route as ProjecaoRouteImport } from './routes/projecao'
 import { Route as ReservaRouteImport } from './routes/reserva'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
+import { Route as TermosRouteImport } from './routes/termos'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AgenteRoute = AgenteRouteImport.update({
+  id: '/agente',
+  path: '/agente',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AjustesRoute = AjustesRouteImport.update({
@@ -33,14 +43,29 @@ const AuthRoute = AuthRouteImport.update({
   path: '/auth',
   getParentRoute: () => rootRouteImport,
 } as any)
-const LancarRoute = LancarRouteImport.update({
-  id: '/lancar',
-  path: '/lancar',
+const BancoRoute = BancoRouteImport.update({
+  id: '/banco',
+  path: '/banco',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FaturasRoute = FaturasRouteImport.update({
   id: '/faturas',
   path: '/faturas',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LancarRoute = LancarRouteImport.update({
+  id: '/lancar',
+  path: '/lancar',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OrcamentoRoute = OrcamentoRouteImport.update({
+  id: '/orcamento',
+  path: '/orcamento',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrivacidadeRoute = PrivacidadeRouteImport.update({
+  id: '/privacidade',
+  path: '/privacidade',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ProjecaoRoute = ProjecaoRouteImport.update({
@@ -58,80 +83,120 @@ const ResetPasswordRoute = ResetPasswordRouteImport.update({
   path: '/reset-password',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TermosRoute = TermosRouteImport.update({
+  id: '/termos',
+  path: '/termos',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/agente': typeof AgenteRoute
   '/ajustes': typeof AjustesRoute
   '/auth': typeof AuthRoute
-  '/lancar': typeof LancarRoute
+  '/banco': typeof BancoRoute
   '/faturas': typeof FaturasRoute
+  '/lancar': typeof LancarRoute
+  '/orcamento': typeof OrcamentoRoute
+  '/privacidade': typeof PrivacidadeRoute
   '/projecao': typeof ProjecaoRoute
   '/reserva': typeof ReservaRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/termos': typeof TermosRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/agente': typeof AgenteRoute
   '/ajustes': typeof AjustesRoute
   '/auth': typeof AuthRoute
-  '/lancar': typeof LancarRoute
+  '/banco': typeof BancoRoute
   '/faturas': typeof FaturasRoute
+  '/lancar': typeof LancarRoute
+  '/orcamento': typeof OrcamentoRoute
+  '/privacidade': typeof PrivacidadeRoute
   '/projecao': typeof ProjecaoRoute
   '/reserva': typeof ReservaRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/termos': typeof TermosRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/agente': typeof AgenteRoute
   '/ajustes': typeof AjustesRoute
   '/auth': typeof AuthRoute
-  '/lancar': typeof LancarRoute
+  '/banco': typeof BancoRoute
   '/faturas': typeof FaturasRoute
+  '/lancar': typeof LancarRoute
+  '/orcamento': typeof OrcamentoRoute
+  '/privacidade': typeof PrivacidadeRoute
   '/projecao': typeof ProjecaoRoute
   '/reserva': typeof ReservaRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/termos': typeof TermosRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/agente'
     | '/ajustes'
     | '/auth'
-    | '/lancar'
+    | '/banco'
     | '/faturas'
+    | '/lancar'
+    | '/orcamento'
+    | '/privacidade'
     | '/projecao'
     | '/reserva'
     | '/reset-password'
+    | '/termos'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/agente'
     | '/ajustes'
     | '/auth'
-    | '/lancar'
+    | '/banco'
     | '/faturas'
+    | '/lancar'
+    | '/orcamento'
+    | '/privacidade'
     | '/projecao'
     | '/reserva'
     | '/reset-password'
+    | '/termos'
   id:
     | '__root__'
     | '/'
+    | '/agente'
     | '/ajustes'
     | '/auth'
-    | '/lancar'
+    | '/banco'
     | '/faturas'
+    | '/lancar'
+    | '/orcamento'
+    | '/privacidade'
     | '/projecao'
     | '/reserva'
     | '/reset-password'
+    | '/termos'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AgenteRoute: typeof AgenteRoute
   AjustesRoute: typeof AjustesRoute
   AuthRoute: typeof AuthRoute
-  LancarRoute: typeof LancarRoute
+  BancoRoute: typeof BancoRoute
   FaturasRoute: typeof FaturasRoute
+  LancarRoute: typeof LancarRoute
+  OrcamentoRoute: typeof OrcamentoRoute
+  PrivacidadeRoute: typeof PrivacidadeRoute
   ProjecaoRoute: typeof ProjecaoRoute
   ReservaRoute: typeof ReservaRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
+  TermosRoute: typeof TermosRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -141,6 +206,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/agente': {
+      id: '/agente'
+      path: '/agente'
+      fullPath: '/agente'
+      preLoaderRoute: typeof AgenteRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/ajustes': {
@@ -157,11 +229,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/lancar': {
-      id: '/lancar'
-      path: '/lancar'
-      fullPath: '/lancar'
-      preLoaderRoute: typeof LancarRouteImport
+    '/banco': {
+      id: '/banco'
+      path: '/banco'
+      fullPath: '/banco'
+      preLoaderRoute: typeof BancoRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/faturas': {
@@ -169,6 +241,27 @@ declare module '@tanstack/react-router' {
       path: '/faturas'
       fullPath: '/faturas'
       preLoaderRoute: typeof FaturasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lancar': {
+      id: '/lancar'
+      path: '/lancar'
+      fullPath: '/lancar'
+      preLoaderRoute: typeof LancarRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/orcamento': {
+      id: '/orcamento'
+      path: '/orcamento'
+      fullPath: '/orcamento'
+      preLoaderRoute: typeof OrcamentoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/privacidade': {
+      id: '/privacidade'
+      path: '/privacidade'
+      fullPath: '/privacidade'
+      preLoaderRoute: typeof PrivacidadeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/projecao': {
@@ -192,18 +285,30 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ResetPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/termos': {
+      id: '/termos'
+      path: '/termos'
+      fullPath: '/termos'
+      preLoaderRoute: typeof TermosRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AgenteRoute: AgenteRoute,
   AjustesRoute: AjustesRoute,
   AuthRoute: AuthRoute,
-  LancarRoute: LancarRoute,
+  BancoRoute: BancoRoute,
   FaturasRoute: FaturasRoute,
+  LancarRoute: LancarRoute,
+  OrcamentoRoute: OrcamentoRoute,
+  PrivacidadeRoute: PrivacidadeRoute,
   ProjecaoRoute: ProjecaoRoute,
   ReservaRoute: ReservaRoute,
   ResetPasswordRoute: ResetPasswordRoute,
+  TermosRoute: TermosRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

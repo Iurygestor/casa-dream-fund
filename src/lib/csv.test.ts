@@ -21,6 +21,7 @@ describe("Plano Casa CSV", () => {
     expect(result.budgets).toEqual([{
       month: "2027-01", planned_income: 4000,
       planned_expenses: { Aluguel: 840, Alimentação: 500 },
+      planned_income_sources: {},
     }]);
   });
 

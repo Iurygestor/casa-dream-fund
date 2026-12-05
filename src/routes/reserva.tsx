@@ -19,15 +19,17 @@ import {
   plannedDeposit,
   monthlyTotals,
   monthName,
+  shiftMonth,
   dateValue,
   parseDecimal,
+  typeLabels,
 } from "@/lib/finance";
 import { pageHead } from "@/lib/metadata";
 export const Route = createFileRoute("/reserva")({
   head: () =>
     pageHead(
       "Reserva",
-      "Veja sua reserva estimada, FGTS separado e o acompanhamento dos depósitos de 2027.",
+      "Veja sua reserva estimada, FGTS separado e o acompanhamento dos depósitos dos próximos 12 meses.",
     ),
   component: Reserve,
 });
@@ -46,8 +48,11 @@ function Reserve() {
   const withdrawals = p.transactions
     .filter((transaction) => transaction.type === "retirada")
     .sort((a, b) => b.date.localeCompare(a.date));
+  const deposits = p.transactions
+    .filter((transaction) => transaction.type === "aporte")
+    .sort((a, b) => b.date.localeCompare(a.date));
 
-  const months = Array.from({ length: 12 }, (_, i) => `2027-${String(i + 1).padStart(2, "0")}`),
+  const months = Array.from({ length: 12 }, (_, i) => shiftMonth(today.slice(0, 7), i)),
     elapsed = months.filter((m) => m <= today.slice(0, 7)),
     planned = elapsed.reduce((a, m) => a + plannedDeposit(m, s), 0),
     actual = elapsed.reduce(
@@ -122,7 +127,10 @@ function Reserve() {
           </Link>
         </p>
       )}
-      <SectionHeading title="Seus depósitos em 2027" aside={<span>PLANEJADO × REAL</span>} />
+      <SectionHeading
+        title="Seus depósitos nos próximos 12 meses"
+        aside={<span>PLANEJADO × REAL</span>}
+      />
       <section className="panel">
         <div className="table-scroll">
           <table className="data-table">
@@ -168,6 +176,32 @@ function Reserve() {
         {dateValue(s.initial_date).toLocaleDateString("pt-BR")}. Aportes e retiradas anteriores a
         essa data não alteram esse saldo.
       </p>
+      <SectionHeading title="Histórico de aportes" aside={<span>{deposits.length} {deposits.length === 1 ? "MOVIMENTAÇÃO" : "MOVIMENTAÇÕES"}</span>} />
+      <section className="panel withdrawal-history">
+        <div className="withdrawal-history-total">
+          <span>Total de aportes registrado</span>
+          <strong>{money(deposits.reduce((sum, item) => sum + item.amount, 0))}</strong>
+        </div>
+        {deposits.length ? deposits.map((transaction) => (
+          <div className="withdrawal-entry" key={transaction.id}>
+            <span className="withdrawal-entry-icon"><Landmark size={18} /></span>
+            <div className="withdrawal-entry-info">
+              <strong>{transaction.description || "Aporte"}</strong>
+              <span>{dateValue(transaction.date).toLocaleDateString("pt-BR")}</span>
+            </div>
+            <strong className="withdrawal-entry-value">+ {money(transaction.amount)}</strong>
+            <div className="withdrawal-entry-actions">
+              <Button variant="ghost" size="icon" aria-label="Editar aporte" onClick={() => {
+                setEditing(transaction);
+                setDescription(transaction.description);
+                setAmountInput(String(transaction.amount).replace(".", ","));
+                setDateInput(transaction.date);
+              }}><Pencil size={16} /></Button>
+              <Button variant="ghost" size="icon" aria-label="Excluir aporte" onClick={() => setDeleting(transaction.id)}><Trash2 size={16} /></Button>
+            </div>
+          </div>
+        )) : <p className="withdrawal-empty">Nenhum aporte registrado ainda.</p>}
+      </section>
       <SectionHeading title="Histórico de retiradas" aside={<span>{withdrawals.length} {withdrawals.length === 1 ? "MOVIMENTAÇÃO" : "MOVIMENTAÇÕES"}</span>} />
       <section className="panel withdrawal-history">
         <div className="withdrawal-history-total">
@@ -196,7 +230,7 @@ function Reserve() {
       </section>
       <Dialog open={!!editing} onOpenChange={(open) => { if (!open && !saving) setEditing(null); }}>
         <DialogContent className="income-edit-dialog">
-          <DialogTitle>Editar retirada</DialogTitle>
+          <DialogTitle>{editing ? `Editar ${typeLabels[editing.type].toLowerCase()}` : "Editar movimentação"}</DialogTitle>
           <DialogDescription>Altere a descrição, o valor ou a data desta movimentação.</DialogDescription>
           <form className="income-edit-form" onSubmit={async (event) => {
             event.preventDefault();
@@ -205,7 +239,7 @@ function Reserve() {
             if (!description.trim() || !Number.isFinite(parsedAmount) || parsedAmount <= 0 || !dateInput) return;
             setSaving(true);
             try {
-              await p.updateTransaction(editing.id, { description: description.trim(), amount: parsedAmount, date: dateInput });
+              await p.updateTransaction(editing.id, { description: description.trim(), amount: parsedAmount, date: dateInput, type: editing.type, category: null });
               setEditing(null);
             } catch {
               // O provider já informa o erro; mantém o formulário aberto para correção ou nova tentativa.
@@ -228,8 +262,16 @@ function Reserve() {
       <Confirm
         open={!!deleting}
         onOpenChange={(open) => { if (!open) setDeleting(null); }}
-        title="Excluir retirada?"
-        description="Essa movimentação será removida do histórico e o saldo da reserva será recalculado."
+        title={(() => {
+          const item = p.transactions.find((transaction) => transaction.id === deleting);
+          return item ? `Excluir ${typeLabels[item.type].toLowerCase()}?` : "Excluir movimentação?";
+        })()}
+        description={(() => {
+          const item = p.transactions.find((transaction) => transaction.id === deleting);
+          return item?.type === "aporte"
+            ? "Esse aporte será removido do histórico e o saldo da reserva será recalculado."
+            : "Essa movimentação será removida do histórico e o saldo da reserva será recalculado.";
+        })()}
         onConfirm={async () => { if (deleting) await p.remove(deleting); setDeleting(null); }}
       />
       <CloudNotice />

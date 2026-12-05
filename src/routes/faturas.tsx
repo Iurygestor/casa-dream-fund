@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { usePlan, type CreditCard as CreditCardData, type CreditCardInvoice } from "@/components/plan/provider";
 import { supabase } from "@/integrations/supabase/client";
+import { liveClient } from "@/integrations/supabase/live-tables";
 import { PageHeading, Empty, CloudNotice, Confirm, SectionHeading } from "@/components/plan/shared";
 import { money, monthName, dateValue, parseDecimal } from "@/lib/finance";
 import { pageHead } from "@/lib/metadata";
@@ -103,7 +104,7 @@ function InvoicesPage() {
       due_day: dueDay,
     };
     try {
-      const query = supabase.from("credit_cards" as any) as any;
+      const query = liveClient(supabase).from("credit_cards");
       const result = editing
         ? await query.update(values).eq("user_id", p.user.id).eq("id", editing.id)
         : await query.insert({ ...values, user_id: p.user.id });
@@ -146,7 +147,8 @@ function InvoicesPage() {
     }
     setSavingInvoice(true);
     try {
-      const { error } = await (supabase.from("credit_card_invoices" as any) as any)
+      const { error } = await liveClient(supabase)
+        .from("credit_card_invoices")
         .update({
           reference_month: `${invoiceMonth}-01`,
           closing_date: invoiceClosing,
@@ -172,7 +174,8 @@ function InvoicesPage() {
   async function removeInvoice() {
     if (!p.user || !deletingInvoice) return;
     try {
-      const { error } = await (supabase.from("credit_card_invoices" as any) as any)
+      const { error } = await liveClient(supabase)
+        .from("credit_card_invoices")
         .delete()
         .eq("user_id", p.user.id)
         .eq("id", deletingInvoice.id);
@@ -189,7 +192,8 @@ function InvoicesPage() {
 
   async function deactivateCard() {
     if (!p.user || !deactivating) return;
-    const { error } = await (supabase.from("credit_cards" as any) as any)
+    const { error } = await liveClient(supabase)
+      .from("credit_cards")
       .update({ is_active: false })
       .eq("user_id", p.user.id)
       .eq("id", deactivating.id);

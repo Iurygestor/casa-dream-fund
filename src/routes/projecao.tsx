@@ -26,7 +26,7 @@ import {
   reserveBalance,
   plannedDeposit,
   dayDifference,
-  RECEIVABLE_PREFIX,
+  isReceivable,
 } from "@/lib/finance";
 import { pageHead } from "@/lib/metadata";
 
@@ -124,7 +124,7 @@ function ProjectionView() {
   const actualMonthly = useMemo(() => {
     const result = new Map<string, { income: number; bonuses: number; expenses: number; deposits: number; withdrawals: number }>();
     for (const transaction of p.transactions) {
-      if (transaction.type === "recebimento" && transaction.description.startsWith(RECEIVABLE_PREFIX)) continue;
+      if (transaction.type === "recebimento" && isReceivable(transaction)) continue;
       const key = monthKey(transaction.date);
       const item = result.get(key) ?? { income: 0, bonuses: 0, expenses: 0, deposits: 0, withdrawals: 0 };
       if (transaction.type === "recebimento") item.income += transaction.amount;
@@ -289,7 +289,7 @@ function ProjectionView() {
   const selectedBudget = p.budgets.find((item) => item.month === budgetMonth);
   const selectedTransactions = p.transactions.filter((transaction) =>
     monthKey(transaction.date) === budgetMonth &&
-    !(transaction.type === "recebimento" && transaction.description.startsWith(RECEIVABLE_PREFIX)),
+    !(transaction.type === "recebimento" && isReceivable(transaction)),
   );
   const selectedTotals = {
     income: sum(selectedTransactions.filter((t) => t.type === "recebimento").map((t) => t.amount)),
