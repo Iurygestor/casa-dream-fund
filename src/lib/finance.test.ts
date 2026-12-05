@@ -8,6 +8,8 @@ import {
   projection,
   parseDecimal,
   transactionSchema,
+  paymentInsertFields,
+  isValidInstallments,
 } from "./finance";
 import type { Transaction } from "./finance";
 const s = {
@@ -132,5 +134,35 @@ describe("Regras do Plano Casa", () => {
   it("rejeita lançamentos de valor zero ou negativo", () => {
     expect(transactionSchema.safeParse(row("aporte", 0)).success).toBe(false);
     expect(transactionSchema.safeParse(row("aporte", -1)).success).toBe(false);
+  });
+});
+
+describe("Formas de pagamento e parcelas", () => {
+  it("cartão grava forma, cartão e total de parcelas", () => {
+    expect(
+      paymentInsertFields({ method: "credit_card", cardId: "card-1", installments: 6 }),
+    ).toEqual({
+      payment_method: "credit_card",
+      credit_card_id: "card-1",
+      installments_total: 6,
+    });
+  });
+
+  it("pix, débito e dinheiro gravam só a forma de pagamento", () => {
+    expect(paymentInsertFields({ method: "pix" })).toEqual({ payment_method: "pix" });
+    expect(paymentInsertFields({ method: "debito" })).toEqual({ payment_method: "debito" });
+    expect(paymentInsertFields({ method: "dinheiro" })).toEqual({
+      payment_method: "dinheiro",
+    });
+  });
+
+  it("parcelas válidas vão de 1 a 48", () => {
+    expect(isValidInstallments(1)).toBe(true);
+    expect(isValidInstallments(48)).toBe(true);
+    expect(isValidInstallments(0)).toBe(false);
+    expect(isValidInstallments(49)).toBe(false);
+    expect(isValidInstallments(2.5)).toBe(false);
+    expect(isValidInstallments("6")).toBe(false);
+    expect(isValidInstallments(null)).toBe(false);
   });
 });

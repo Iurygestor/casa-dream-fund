@@ -32,18 +32,42 @@ describe("loadQuickPurchasePrefs / saveQuickPurchasePrefs", () => {
       category: "Outros",
       payment: "pix",
       cardId: null,
+      installments: 1,
     });
   });
 
   it("grava e lê a última categoria e forma de pagamento", () => {
-    saveQuickPurchasePrefs(USER, { category: "Gasolina", payment: "card", cardId: "card-9" });
+    saveQuickPurchasePrefs(USER, {
+      category: "Gasolina",
+      payment: "card",
+      cardId: "card-9",
+      installments: 6,
+    });
     expect(loadQuickPurchasePrefs(USER)).toEqual({
       category: "Gasolina",
       payment: "card",
       cardId: "card-9",
+      installments: 6,
     });
     // Outro usuário não herda a preferência.
     expect(loadQuickPurchasePrefs("outro-usuario")).toEqual(DEFAULT_QUICK_PURCHASE_PREFS);
+  });
+
+  it("grava e lê débito e dinheiro como forma de pagamento", () => {
+    saveQuickPurchasePrefs(USER, {
+      category: "Alimentação",
+      payment: "debito",
+      cardId: null,
+      installments: 1,
+    });
+    expect(loadQuickPurchasePrefs(USER).payment).toBe("debito");
+    saveQuickPurchasePrefs(USER, {
+      category: "Alimentação",
+      payment: "dinheiro",
+      cardId: null,
+      installments: 1,
+    });
+    expect(loadQuickPurchasePrefs(USER).payment).toBe("dinheiro");
   });
 
   it("ignora conteúdo corrompido ou inválido", () => {
@@ -54,6 +78,16 @@ describe("loadQuickPurchasePrefs / saveQuickPurchasePrefs", () => {
       JSON.stringify({ category: "CategoriaInexistente", payment: "boleto", cardId: 42 }),
     );
     expect(loadQuickPurchasePrefs(USER)).toEqual(DEFAULT_QUICK_PURCHASE_PREFS);
+    localStorage.setItem(
+      `grana:quick-purchase:${USER}`,
+      JSON.stringify({
+        category: "Gasolina",
+        payment: "card",
+        cardId: "card-9",
+        installments: 99,
+      }),
+    );
+    expect(loadQuickPurchasePrefs(USER).installments).toBe(1);
   });
 });
 

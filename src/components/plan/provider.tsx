@@ -10,8 +10,10 @@ import {
   transactionSchema,
   bonusEntries,
   backupSchema,
+  paymentInsertFields,
   type Settings,
   type Transaction,
+  type TransactionPayment,
 } from "@/lib/finance";
 import { toast } from "sonner";
 import type { CsvImportData } from "@/lib/csv";
@@ -65,7 +67,7 @@ type PlanContext = {
   add: (
     t: Omit<Transaction, "id">,
     bonus: boolean,
-    payment?: { method: "credit_card"; cardId: string; installments: number },
+    payment?: TransactionPayment,
   ) => Promise<boolean>;
   remove: (id: string) => Promise<void>;
   removeInvoice: (id: string) => Promise<void>;
@@ -229,27 +231,27 @@ export function PlanProvider({ children }: { children: ReactNode }) {
   const add = async (
     t: Omit<Transaction, "id">,
     bonus: boolean,
-    payment?: { method: "credit_card"; cardId: string; installments: number },
+    payment?: TransactionPayment,
   ) => {
     const account = requireUser();
     if (!account) return false;
     let insertedId: string | null = null;
     try {
       const parsed = transactionSchema.parse(t);
-      if (payment && (parsed.type !== "despesa" || !creditCardIsValid(payment, query.data?.creditCards ?? []))) {
+      if (payment && parsed.type !== "despesa") {
+        throw new Error("Forma de pagamento só vale para despesa.");
+      }
+      if (
+        payment?.method === "credit_card" &&
+        !creditCardIsValid(payment, query.data?.creditCards ?? [])
+      ) {
         throw new Error("Cartão ou forma de pagamento inválida.");
       }
       const entries = (payment ? [parsed] : bonusEntries(parsed, bonus)).map(
         ({ id: _id, ...entry }) => ({
           ...entry,
           user_id: account.id,
-          ...(payment
-            ? {
-                payment_method: "credit_card",
-                credit_card_id: payment.cardId,
-                installments_total: payment.installments,
-              }
-            : {}),
+          ...(payment ? paymentInsertFields(payment) : {}),
         }),
       );
       const { data, error } = await liveClient(supabase)
@@ -257,7 +259,7 @@ export function PlanProvider({ children }: { children: ReactNode }) {
         .insert(entries)
         .select("id");
       if (error) throw error;
-      if (payment) {
+      if (payment?.method === "credit_card") {
         insertedId = data?.[0]?.id ?? null;
         if (!insertedId) throw new Error("Não foi possível identificar o lançamento salvo.");
         const { error: installmentError } = await liveClient(supabase).rpc(
@@ -267,7 +269,11 @@ export function PlanProvider({ children }: { children: ReactNode }) {
         if (installmentError) throw installmentError;
       }
       await invalidate();
-      toast.success(payment ? "Compra no cartão salva e parcelada na fatura" : "Lançamento salvo na nuvem");
+      toast.success(
+        payment?.method === "credit_card"
+          ? "Compra no cartão salva e parcelada na fatura"
+          : "Lançamento salvo na nuvem",
+      );
       logAnalyticsEvent(account.id, "first_transaction");
       return true;
     } catch (error) {
