@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { ArrowRight, Check, CalendarDays, Clock, Lightbulb } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { usePlan } from "@/components/plan/provider";
+import { RecurringSection } from "@/components/plan/recurring-section";
 import {
   PageHeading,
   TransactionList,
@@ -30,7 +31,10 @@ export const Route = createFileRoute("/lancar")({
       : {};
   },
   head: () =>
-    pageHead("Lançar", "Registre despesas, receitas, bônus e movimentações da reserva da casa."),
+    pageHead(
+      "Lançar",
+      "Registre despesas, receitas, bônus e movimentações da reserva da casa, e gerencie os lançamentos recorrentes.",
+    ),
   component: Launch,
 });
 function Launch() {
@@ -298,6 +302,7 @@ function LaunchForm({ initialType, initialReceivable }: { initialType: Transacti
           </p>
         </section>
       </div>
+      <RecurringSection />
       <CloudNotice />
     </>
   );
