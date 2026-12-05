@@ -51,6 +51,7 @@ import {
   saveCategorizationRules,
 } from "@/lib/categorization";
 import { maybeLogReturnedWeek2 } from "@/lib/analytics";
+import { QuickPurchase } from "@/components/plan/quick-purchase";
 
 export const Route = createFileRoute("/")({
   validateSearch: (search: Record<string, unknown>): { month?: string } => {
@@ -358,6 +359,8 @@ function Index() {
           <ArrowUpRight size={17} className="quick-launch-arrow" />
         </Link>
       </section>
+
+      <QuickPurchase />
 
       <div className="dashboard-grid dashboard-top month-highlight-grid">
         <section className="balance-card month-balance-card">

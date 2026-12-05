@@ -21,6 +21,7 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/compone
 import { LockKeyhole, Mail, ArrowRight } from "lucide-react";
 import { validateTransactionUpdate } from "@/lib/budget";
 import { logAnalyticsEvent } from "@/lib/analytics";
+import { describeError } from "@/lib/errors";
 
 export type MonthlyBudget = {
   month: string;
@@ -336,7 +337,7 @@ export function PlanProvider({ children }: { children: ReactNode }) {
       await invalidate();
       toast.success("Despesa removida do orçamento");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Não foi possível excluir a despesa.");
+      toast.error(`Não foi possível excluir a despesa. ${describeError(error)}`);
       throw error;
     }
   };
@@ -375,7 +376,7 @@ export function PlanProvider({ children }: { children: ReactNode }) {
       toast.success("Orçamento salvo");
       logAnalyticsEvent(account.id, "first_budget");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Não foi possível salvar o orçamento.");
+      toast.error(`Não foi possível salvar o orçamento. ${describeError(error)}`);
       throw error;
     }
   };
