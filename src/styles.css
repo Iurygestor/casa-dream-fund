@@ -4323,6 +4323,52 @@ h1 {
   font-size: 11px;
   color: var(--muted-foreground);
 }
+.text-chat-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 14px 0;
+}
+.text-chat-message {
+  max-width: 85%;
+  padding: 10px 12px;
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.text-chat-user {
+  align-self: flex-end;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-bottom-right-radius: 4px;
+}
+.text-chat-agent {
+  align-self: flex-start;
+  background: var(--secondary);
+  border-bottom-left-radius: 4px;
+}
+.text-chat-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 12px;
+}
+.text-chat-confirm {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.text-chat-input {
+  display: flex;
+  gap: 8px;
+}
+.text-chat-input input {
+  flex: 1;
+}
 .category-suggestion {
   display: flex;
   align-items: center;
