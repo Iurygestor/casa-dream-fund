@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -14,6 +14,7 @@ import {
   Wallet,
   Trash2,
   Pencil,
+  BellRing,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -35,11 +36,21 @@ import {
   dateValue,
   isoDate,
   categories,
-  RECEIVABLE_PREFIX,
-  receivableDetails,
+  typeLabels,
+  BILL_SETTLEMENT_PREFIX,
+  isBillSettlement,
+  isReceivable,
+  normalizeTransaction,
   parseDecimal,
 } from "@/lib/finance";
 import { pageHead } from "@/lib/metadata";
+import { computeReminders } from "@/lib/reminders";
+import {
+  learnFromCorrection,
+  loadCategorizationRules,
+  saveCategorizationRules,
+} from "@/lib/categorization";
+import { maybeLogReturnedWeek2 } from "@/lib/analytics";
 
 export const Route = createFileRoute("/")({
   validateSearch: (search: Record<string, unknown>): { month?: string } => {
@@ -56,7 +67,7 @@ export const Route = createFileRoute("/")({
 
 type Bill = { category: (typeof categories)[number]; amount: number; dueDate?: string };
 type BillFilter = "all" | "pending" | "paid";
-const paymentDescription = (category: string, month: string) => "Baixa de conta: " + category + " | " + month;
+const paymentDescription = (category: string, month: string) => BILL_SETTLEMENT_PREFIX + category + " | " + month;
 
 function Index() {
   const p = usePlan(),
@@ -69,11 +80,19 @@ function Index() {
   const [busyReceivable, setBusyReceivable] = useState<string | null>(null);
   const [deletingPayment, setDeletingPayment] = useState<string | null>(null);
   const [deletingIncome, setDeletingIncome] = useState<string | null>(null);
-  const [editingIncome, setEditingIncome] = useState<(typeof p.transactions)[number] | null>(null);
-  const [editIncomeDescription, setEditIncomeDescription] = useState("");
-  const [editIncomeAmount, setEditIncomeAmount] = useState("");
-  const [editIncomeDate, setEditIncomeDate] = useState(isoDate());
-  const [savingIncome, setSavingIncome] = useState(false);
+  const [editingEntry, setEditingEntry] = useState<(typeof p.transactions)[number] | null>(null);
+  const [editDescription, setEditDescription] = useState("");
+  const [editAmount, setEditAmount] = useState("");
+  const [editDate, setEditDate] = useState(isoDate());
+  const [editCategory, setEditCategory] = useState<(typeof categories)[number]>("Outros");
+  const [savingEdit, setSavingEdit] = useState(false);
+  const openEdit = (transaction: (typeof p.transactions)[number]) => {
+    setEditingEntry(transaction);
+    setEditDescription(transaction.description);
+    setEditAmount(String(transaction.amount).replace(".", ","));
+    setEditDate(transaction.date);
+    setEditCategory(transaction.category ?? "Outros");
+  };
   const [deletingBill, setDeletingBill] = useState<string | null>(null);
   const [deletingReceivable, setDeletingReceivable] = useState<string | null>(null);
   const monthlyPlan = p.budgets.find((item) => item.month === month);
@@ -96,7 +115,7 @@ function Index() {
   const receivables = p.transactions.filter(
     (transaction) =>
       transaction.type === "recebimento" &&
-      transaction.description.startsWith(RECEIVABLE_PREFIX) &&
+      isReceivable(transaction) &&
       transaction.date.startsWith(month),
   );
   const receivableTotal = receivables.reduce((sum, transaction) => sum + transaction.amount, 0);
@@ -104,16 +123,18 @@ function Index() {
     .filter(
       (transaction) =>
         (transaction.type === "recebimento" || transaction.type === "bonus") &&
-        !transaction.description.startsWith(RECEIVABLE_PREFIX) &&
+        !isReceivable(transaction) &&
         transaction.date.startsWith(month) &&
-        !transaction.description.startsWith("Baixa de conta: "),
+        !isBillSettlement(transaction),
     )
     .sort((a, b) => b.date.localeCompare(a.date));
   const incomeTotal = incomeTransactions.reduce((sum, transaction) => sum + transaction.amount, 0);
   const paymentTransactions = p.transactions.filter(
     (transaction) =>
       transaction.type === "despesa" &&
-      transaction.description.startsWith("Baixa de conta: ") &&
+      isBillSettlement(transaction) &&
+      // O mês da baixa ainda vive só na descrição (não há coluna de mês);
+      // por isso o sufixo continua sendo conferido aqui.
       transaction.description.endsWith(" | " + month),
   );
   const paidByCategory = new Map(
@@ -136,6 +157,37 @@ function Index() {
   const planDeposit = plannedDeposit(month, p.settings);
   const planRemaining = plannedIncome - plannedExpenses - planDeposit;
   const balance = reserveBalance(p.settings, p.transactions) ?? p.settings.initial_balance;
+  const reminders = useMemo(
+    () =>
+      computeReminders({
+        settings: p.settings,
+        budgets: p.budgets,
+        transactions: p.transactions,
+        creditCardInvoices: p.creditCardInvoices,
+      }),
+    [p.settings, p.budgets, p.transactions, p.creditCardInvoices],
+  );
+  // Métrica local de retorno (só registra com o opt-in ligado em Ajustes).
+  useEffect(() => {
+    if (p.user) maybeLogReturnedWeek2(p.user.id, p.user.created_at);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.user?.id]);
+  // Checklist de onboarding: só aparece enquanto o plano está vazio.
+  const planEmpty = p.settings.goal === null && p.transactions.length === 0;
+  const onboardingSteps = [
+    { label: "Defina a meta da casa", to: "/ajustes", done: p.settings.goal !== null },
+    {
+      label: "Ajuste os parâmetros do plano",
+      to: "/ajustes",
+      done: p.settings.monthly_deposit > 0,
+    },
+    {
+      label: "Crie o primeiro orçamento do mês",
+      to: "/orcamento",
+      done: p.budgets.length > 0,
+    },
+    { label: "Faça o primeiro lançamento", to: "/lancar", done: p.transactions.length > 0 },
+  ] as const;
   const cats = plannedCategories;
   const catsTotal = cats.reduce((sum, item) => sum + item.amount, 0);
 
@@ -149,7 +201,7 @@ function Index() {
           type: "recebimento",
           amount: transaction.amount,
           category: null,
-          description: (() => { const details = receivableDetails(transaction.description); return `${details.description} (Fonte: ${details.source})`; })(),
+          description: (() => { const normalized = normalizeTransaction(transaction); return `${normalized.cleanDescription} (Fonte: ${normalized.source ?? "Fonte não informada"})`; })(),
         },
         false,
       );
@@ -242,6 +294,53 @@ function Index() {
         }
       />
 
+      {planEmpty && (
+        <section className="reminders-panel" aria-label="Comece seu plano">
+          <div className="reminders-heading">
+            <House size={16} />
+            <h2>Comece seu plano</h2>
+          </div>
+          <ul>
+            {onboardingSteps.map((step, index) => (
+              <li key={step.label} className="reminder-row severity-info">
+                <div className="reminder-main">
+                  <strong>
+                    {index + 1}. {step.label}
+                  </strong>
+                  <span>{step.done ? "Concluído" : "Falta este passo"}</span>
+                </div>
+                <Link to={step.to}>
+                  {step.done ? "Revisar" : "Começar"} <ArrowUpRight size={14} />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {reminders.length > 0 && (
+        <section className="reminders-panel" aria-label="Lembretes">
+          <div className="reminders-heading">
+            <BellRing size={16} />
+            <h2>Lembretes</h2>
+            <Link to="/agente">
+              Ver resumo do agente <ArrowUpRight size={14} />
+            </Link>
+          </div>
+          <ul>
+            {reminders.map((reminder, index) => (
+              <li key={`${reminder.kind}-${index}`} className={`reminder-row severity-${reminder.severity}`}>
+                <div className="reminder-main">
+                  <strong>{reminder.title}</strong>
+                  <span>{reminder.detail}</span>
+                </div>
+                <Link to={reminder.action.to}>{reminder.action.label} <ArrowUpRight size={14} /></Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <section className="quick-launch-actions" aria-label="Atalhos de lançamento">
         <Link to="/lancar" search={{ type: "recebimento" }} className="quick-launch-card quick-launch-income">
           <span className="quick-launch-icon"><TrendingUp size={19} /></span>
@@ -251,6 +350,11 @@ function Index() {
         <Link to="/lancar" search={{ type: "despesa" }} className="quick-launch-card quick-launch-expense">
           <span className="quick-launch-icon"><TrendingDown size={19} /></span>
           <span><strong>Nova despesa</strong><small>Registrar um pagamento ou compra</small></span>
+          <ArrowUpRight size={17} className="quick-launch-arrow" />
+        </Link>
+        <Link to="/agente" className="quick-launch-card">
+          <span className="quick-launch-icon"><BellRing size={19} /></span>
+          <span><strong>Agente financeiro</strong><small>Resumo do dia e recomendações</small></span>
           <ArrowUpRight size={17} className="quick-launch-arrow" />
         </Link>
       </section>
@@ -378,13 +482,13 @@ function Index() {
             {receivables.length ? (
               <div className="bill-list receivable-list">
                 {receivables.map((transaction) => {
-                  const details = receivableDetails(transaction.description);
+                  const details = normalizeTransaction(transaction);
                   return (
                     <div className="receivable-row-wrap" key={transaction.id}>
                       <div className="bill-row receivable-row">
                         <span className="bill-check receivable-check"><ArrowUpRight size={17} /></span>
                         <span className="bill-main">
-                          <strong>{details.description}</strong>
+                          <strong>{details.cleanDescription}</strong>
                           <span>Fonte: {details.source} · Previsto para {dateValue(transaction.date).toLocaleDateString("pt-BR")}</span>
                         </span>
                         <span className="bill-status receivable-status">A receber</span>
@@ -426,7 +530,7 @@ function Index() {
             <div className={`budget-line total ${planRemaining < 0 ? "is-negative" : ""}`}>
               <span>Sobra após depósito</span><strong>{money(planRemaining)}</strong>
             </div>
-            <p className="budget-note">{monthlyPlan ? "Valores planejados cadastrados para este mês." : "Nenhum orçamento cadastrado para este mês."}</p>
+            <p className="budget-note">{monthlyPlan ? "Valores planejados cadastrados para este mês." : <>Nenhum orçamento cadastrado para este mês. <Link to="/orcamento" search={{ month }}>Criar orçamento</Link></>}</p>
           </div>
         </section>
 
@@ -445,7 +549,17 @@ function Index() {
                 <div className="category-total"><span>Total previsto</span><strong>{money(catsTotal)}</strong></div>
               </>
             ) : (
-              <Empty title="Sem categorias previstas" description="Cadastre as despesas do mês no seu orçamento para visualizar a distribuição." />
+              <Empty
+                title="Sem categorias previstas"
+                description="Cadastre as despesas do mês no seu orçamento para visualizar a distribuição."
+                action={
+                  <Button variant="outline" asChild>
+                    <Link to="/orcamento" search={{ month }}>
+                      <Plus size={16} /> Criar orçamento
+                    </Link>
+                  </Button>
+                }
+              />
             )}
           </div>
         </section>
@@ -469,7 +583,7 @@ function Index() {
                   </div>
                   <strong className="transaction-value income-entry-value">+ {money(transaction.amount)}</strong>
                   <div className="income-entry-actions">
-                    <Button variant="ghost" size="icon" title="Editar receita" aria-label="Editar receita" onClick={() => { setEditingIncome(transaction); setEditIncomeDescription(transaction.description); setEditIncomeAmount(String(transaction.amount).replace(".", ",")); setEditIncomeDate(transaction.date); }}>
+                    <Button variant="ghost" size="icon" title="Editar receita" aria-label="Editar receita" onClick={() => openEdit(transaction)}>
                       <Pencil size={15} />
                     </Button>
                     <Button variant="ghost" size="icon" title="Excluir receita" aria-label="Excluir receita" onClick={() => setDeletingIncome(transaction.id)}>
@@ -485,33 +599,62 @@ function Index() {
         </div>
       </section>
 
-      <Dialog open={!!editingIncome} onOpenChange={(open) => { if (!open && !savingIncome) setEditingIncome(null); }}>
+      <Dialog open={!!editingEntry} onOpenChange={(open) => { if (!open && !savingEdit) setEditingEntry(null); }}>
         <DialogContent className="income-edit-dialog">
-          <DialogTitle>Editar receita</DialogTitle>
-          <DialogDescription>Atualize a descrição, o valor ou a data desta entrada.</DialogDescription>
+          <DialogTitle>{editingEntry ? `Editar ${typeLabels[editingEntry.type].toLowerCase()}` : "Editar lançamento"}</DialogTitle>
+          <DialogDescription>Atualize a descrição, o valor, a data{editingEntry?.type === "despesa" ? " e a categoria" : ""} deste lançamento.</DialogDescription>
           <form className="income-edit-form" onSubmit={async (event) => {
             event.preventDefault();
-            if (!editingIncome) return;
-            const amount = parseDecimal(editIncomeAmount);
-            if (!editIncomeDescription.trim() || !Number.isFinite(amount) || amount <= 0 || !editIncomeDate) return;
-            setSavingIncome(true);
+            if (!editingEntry) return;
+            const amount = parseDecimal(editAmount);
+            const isBillPayment = isBillSettlement(editingEntry);
+            if ((!isBillPayment && !editDescription.trim()) || !Number.isFinite(amount) || amount <= 0 || !editDate) return;
+            setSavingEdit(true);
             try {
-              await p.updateTransaction(editingIncome.id, { description: editIncomeDescription.trim(), amount, date: editIncomeDate });
-              setEditingIncome(null);
+              await p.updateTransaction(editingEntry.id, {
+                description: isBillPayment ? editingEntry.description : editDescription.trim(),
+                amount,
+                date: editDate,
+                type: editingEntry.type,
+                category: editingEntry.type === "despesa" ? editCategory : null,
+              });
+              // Aprende com a correção de categoria (regras por usuário).
+              if (p.user && editingEntry.type === "despesa" && editCategory !== editingEntry.category) {
+                const rules = loadCategorizationRules(p.user.id);
+                saveCategorizationRules(
+                  p.user.id,
+                  learnFromCorrection(editDescription.trim(), editingEntry.category, editCategory, rules),
+                );
+              }
+              setEditingEntry(null);
             } catch {
               // O provider já informa o erro; mantém a edição aberta para nova tentativa.
             } finally {
-              setSavingIncome(false);
+              setSavingEdit(false);
             }
           }}>
-            <label>Descrição<input value={editIncomeDescription} onChange={(event) => setEditIncomeDescription(event.target.value)} maxLength={120} required /></label>
+            {editingEntry?.type === "despesa" ? (
+              <label>
+                Categoria
+                <select value={editCategory} onChange={(event) => setEditCategory(event.target.value as (typeof categories)[number])}>
+                  {categories.map((c) => (
+                    <option key={c}>{c}</option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+            {editingEntry && isBillSettlement(editingEntry) ? (
+              <p className="subtle-note">A descrição desta baixa é gerada a partir da conta e não pode ser alterada — edite valor, data ou categoria.</p>
+            ) : (
+              <label>Descrição<input value={editDescription} onChange={(event) => setEditDescription(event.target.value)} maxLength={120} required /></label>
+            )}
             <div className="income-edit-fields">
-              <label>Valor (R$)<input inputMode="decimal" value={editIncomeAmount} onChange={(event) => setEditIncomeAmount(event.target.value)} required /></label>
-              <label>Data<input type="date" value={editIncomeDate} onChange={(event) => setEditIncomeDate(event.target.value)} required /></label>
+              <label>Valor (R$)<input inputMode="decimal" value={editAmount} onChange={(event) => setEditAmount(event.target.value)} required /></label>
+              <label>Data<input type="date" value={editDate} onChange={(event) => setEditDate(event.target.value)} required /></label>
             </div>
             <div className="income-edit-actions">
-              <Button type="button" variant="outline" onClick={() => setEditingIncome(null)} disabled={savingIncome}>Cancelar</Button>
-              <Button type="submit" disabled={savingIncome}>{savingIncome ? "Salvando…" : "Salvar alterações"}</Button>
+              <Button type="button" variant="outline" onClick={() => setEditingEntry(null)} disabled={savingEdit}>Cancelar</Button>
+              <Button type="submit" disabled={savingEdit}>{savingEdit ? "Salvando…" : "Salvar alterações"}</Button>
             </div>
           </form>
         </DialogContent>
@@ -529,9 +672,14 @@ function Index() {
                   <span>Pago em {dateValue(transaction.date).toLocaleDateString("pt-BR")}</span>
                 </div>
                 <strong className="transaction-value month-payment-value">− {money(transaction.amount)}</strong>
-                <Button variant="ghost" size="icon" title="Excluir despesa" aria-label={`Excluir despesa ${transaction.category ?? ""}`} onClick={() => setDeletingPayment(transaction.id)}>
-                  <Trash2 size={15} />
-                </Button>
+                <div className="income-entry-actions">
+                  <Button variant="ghost" size="icon" title="Editar despesa" aria-label={`Editar despesa ${transaction.category ?? ""}`} onClick={() => openEdit(transaction)}>
+                    <Pencil size={15} />
+                  </Button>
+                  <Button variant="ghost" size="icon" title="Excluir despesa" aria-label={`Excluir despesa ${transaction.category ?? ""}`} onClick={() => setDeletingPayment(transaction.id)}>
+                    <Trash2 size={15} />
+                  </Button>
+                </div>
               </div>
             ))}
           </div>
@@ -560,8 +708,8 @@ function Index() {
           description={(() => {
             const item = receivables.find((transaction) => transaction.id === deletingReceivable);
             if (!item) return "Esta ação não pode ser desfeita.";
-            const details = receivableDetails(item.description);
-            return `${details.description} · Fonte: ${details.source} · ${money(item.amount)}. Esta conta será removida.`;
+            const details = normalizeTransaction(item);
+            return `${details.cleanDescription} · Fonte: ${details.source ?? "Fonte não informada"} · ${money(item.amount)}. Esta conta será removida.`;
           })()}
           label="Excluir conta"
           onConfirm={async () => {

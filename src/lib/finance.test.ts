@@ -86,9 +86,28 @@ describe("Regras do Plano Casa", () => {
     expect(projection(s, [], 800, "2026-12-01").points[1]?.plan).toBeCloseTo(
       9808.96 * Math.pow(1.000568, 30) + 800,
     ));
-  it("inclui os dias restantes de novembro antes do primeiro ponto de dezembro", () => {
+  it("o primeiro ponto é o mês atual, com rendimento até o fim do mês", () => {
     const p = projection({ ...s, initial_date: "2026-11-27" }, [], 800, "2026-11-27");
-    expect(p.points[0]?.future).toBeCloseTo(9808.96 * Math.pow(1.000568, 34));
+    expect(p.points[0]?.month).toBe("2026-11");
+    expect(p.points[0]?.future).toBeCloseTo(9808.96 * Math.pow(1.000568, 3));
+  });
+  it("projeção começa no mês atual e tem 61 pontos", () => {
+    const p = projection(s, [], 800, "2027-03-15");
+    expect(p.points).toHaveLength(61);
+    expect(p.points[0]?.month).toBe("2027-03");
+    expect(p.points[60]?.month).toBe("2032-03");
+  });
+  it("mês da meta parte do mês atual quando a meta já foi atingida", () => {
+    const p = projection({ ...s, goal: 10000 }, [], 800, "2027-03-15");
+    expect(p.goalMonth).toBe("2027-03");
+  });
+  it("marcos 12/24/60 partem do mês atual", () => {
+    const p = projection({ ...s, daily_rate: 0, deposit_start: "2027-03" }, [], 800, "2027-03-15");
+    expect(p.milestones.map((m) => m.months)).toEqual([12, 24, 60]);
+    expect(p.milestones[0]?.plan).toBe(9808.96 + 12 * 800);
+    expect(p.milestones[0]?.estimate).toBe(9808.96 + 12 * 800);
+    expect(p.milestones[1]?.plan).toBe(9808.96 + 24 * 800);
+    expect(p.milestones[2]?.plan).toBe(9808.96 + 60 * 800);
   });
   it("FGTS não muda a linha da reserva", () =>
     expect(projection({ ...s, fgts: 99999 }, [], 800, "2026-12-01").points).toEqual(
@@ -101,8 +120,9 @@ describe("Regras do Plano Casa", () => {
       900,
       "2027-01-15",
     );
-    expect(p.points[1]?.future).toBe(9808.96 + 800);
-    expect(p.points[2]?.future).toBe(9808.96 + 800 + 900);
+    expect(p.points[0]?.month).toBe("2027-01");
+    expect(p.points[0]?.future).toBe(9808.96 + 800);
+    expect(p.points[1]?.future).toBe(9808.96 + 800 + 900);
   });
   it("aceita vírgula e ponto decimal", () => {
     expect(parseDecimal("1.234,56")).toBe(1234.56);

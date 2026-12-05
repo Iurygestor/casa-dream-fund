@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
-import { ArrowRight, Check, CalendarDays, Clock } from "lucide-react";
+import { useMemo, useState } from "react";
+import { ArrowRight, Check, CalendarDays, Clock, Lightbulb } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { usePlan } from "@/components/plan/provider";
 import {
@@ -20,6 +20,7 @@ import {
   RECEIVABLE_PREFIX,
 } from "@/lib/finance";
 import { pageHead } from "@/lib/metadata";
+import { suggestCategory, loadCategorizationRules } from "@/lib/categorization";
 import { toast } from "sonner";
 export const Route = createFileRoute("/lancar")({
   validateSearch: (s: Record<string, unknown>): { type?: TransactionType; receivable?: boolean } => {
@@ -52,6 +53,11 @@ function LaunchForm({ initialType, initialReceivable }: { initialType: Transacti
     [depositBonus, setDepositBonus] = useState(false),
     [busy, setBusy] = useState(false);
   const selectedCardId = creditCardId || p.creditCards[0]?.id || "";
+  const categorySuggestion = useMemo(() => {
+    if (type !== "despesa" || !p.user || description.trim().length < 3) return null;
+    const result = suggestCategory(description, loadCategorizationRules(p.user.id), p.transactions);
+    return result.category && result.category !== category ? result : null;
+  }, [type, description, category, p.user, p.transactions]);
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     const result = transactionSchema.safeParse({
@@ -236,6 +242,18 @@ function LaunchForm({ initialType, initialReceivable }: { initialType: Transacti
                 }
               />
             </label>
+            {categorySuggestion && categorySuggestion.category && (
+              <div className="category-suggestion" role="status">
+                <Lightbulb size={16} />
+                <span>
+                  Sugestão: <strong>{categorySuggestion.category}</strong>
+                  <small> {categorySuggestion.reason}</small>
+                </span>
+                <Button type="button" variant="outline" size="sm" onClick={() => { if (categorySuggestion.category) setCategory(categorySuggestion.category); }}>
+                  Aplicar
+                </Button>
+              </div>
+            )}
             {type === "bonus" && (
               <label className="checkbox-label">
                 <input

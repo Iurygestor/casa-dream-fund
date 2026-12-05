@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
+import { liveClient } from "@/integrations/supabase/live-tables";
 import {
   defaults,
   settingsSchema,
@@ -14,11 +15,14 @@ import {
 } from "@/lib/finance";
 import { toast } from "sonner";
 import type { CsvImportData } from "@/lib/csv";
+import { statementDedupeKey } from "@/lib/statement";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { LockKeyhole, Mail, ArrowRight } from "lucide-react";
+import { validateTransactionUpdate } from "@/lib/budget";
+import { logAnalyticsEvent } from "@/lib/analytics";
 
-type MonthlyBudget = {
+export type MonthlyBudget = {
   month: string;
   planned_income: number;
   planned_expenses: Record<string, number>;
@@ -63,12 +67,21 @@ type PlanContext = {
     payment?: { method: "credit_card"; cardId: string; installments: number },
   ) => Promise<boolean>;
   remove: (id: string) => Promise<void>;
-  updateTransaction: (id: string, values: Pick<Transaction, "date" | "amount" | "description">) => Promise<void>;
+  updateTransaction: (id: string, values: Pick<Transaction, "date" | "amount" | "description" | "type" | "category">) => Promise<void>;
   removeBudgetCategory: (month: string, category: string) => Promise<void>;
+  saveBudget: (
+    month: string,
+    values: {
+      planned_income: number;
+      planned_expenses: Record<string, number>;
+      planned_income_sources: Record<string, number>;
+    },
+  ) => Promise<void>;
   clear: () => Promise<void>;
   saveSettings: (s: Settings, name: string) => Promise<boolean>;
   restore: (value: unknown) => Promise<void>;
   importCsv: (data: CsvImportData) => Promise<{ inserted: number; duplicates: number }>;
+  importStatement: (rows: Omit<Transaction, "id">[]) => Promise<{ inserted: number; duplicates: number }>;
   signOut: () => Promise<void>;
 };
 const Context = createContext<PlanContext | null>(null);
@@ -132,16 +145,19 @@ export function PlanProvider({ children }: { children: ReactNode }) {
       const [settingsResult, profileResult, budgetsResult, cardsResult, invoicesResult] = await Promise.all([
         supabase.from("plan_settings").select("*").eq("user_id", user.id).maybeSingle(),
         supabase.from("profiles").select("display_name").eq("id", user.id).single(),
-        (supabase.from("monthly_budgets" as any) as any)
+        liveClient(supabase)
+          .from("monthly_budgets")
           .select("month,planned_income,planned_expenses,planned_income_sources")
           .eq("user_id", user.id)
           .order("month"),
-        (supabase.from("credit_cards" as any) as any)
+        liveClient(supabase)
+          .from("credit_cards")
           .select("id,name,institution,last_four_digits,credit_limit,closing_day,due_day")
           .eq("user_id", user.id)
           .eq("is_active", true)
           .order("created_at"),
-        (supabase.from("credit_card_invoices" as any) as any)
+        liveClient(supabase)
+          .from("credit_card_invoices")
           .select("id,card_id,reference_month,closing_date,due_date,total_amount,paid_amount,status")
           .eq("user_id", user.id)
           .order("due_date", { ascending: true }),
@@ -151,16 +167,16 @@ export function PlanProvider({ children }: { children: ReactNode }) {
       if (budgetsResult.error) throw budgetsResult.error;
       if (cardsResult.error) throw cardsResult.error;
       if (invoicesResult.error) throw invoicesResult.error;
-      const creditCardInvoices: CreditCardInvoice[] = (invoicesResult.data ?? []).map((invoice: any) => ({
+      const creditCardInvoices: CreditCardInvoice[] = (invoicesResult.data ?? []).map((invoice) => ({
         ...invoice,
         total_amount: Number(invoice.total_amount),
         paid_amount: Number(invoice.paid_amount),
       }));
-      const creditCards: CreditCard[] = (cardsResult.data ?? []).map((card: any) => ({
+      const creditCards: CreditCard[] = (cardsResult.data ?? []).map((card) => ({
         ...card,
         credit_limit: Number(card.credit_limit),
       }));
-      const budgets: MonthlyBudget[] = (budgetsResult.data ?? []).map((row: any) => ({
+      const budgets: MonthlyBudget[] = (budgetsResult.data ?? []).map((row) => ({
         month: row.month,
         planned_income: Number(row.planned_income),
         planned_expenses: Object.fromEntries(
@@ -234,14 +250,15 @@ export function PlanProvider({ children }: { children: ReactNode }) {
             : {}),
         }),
       );
-      const { data, error } = await (supabase.from("transactions") as any)
+      const { data, error } = await liveClient(supabase)
+        .from("transactions")
         .insert(entries)
         .select("id");
       if (error) throw error;
       if (payment) {
         insertedId = data?.[0]?.id ?? null;
         if (!insertedId) throw new Error("Não foi possível identificar o lançamento salvo.");
-        const { error: installmentError } = await (supabase.rpc as any)(
+        const { error: installmentError } = await liveClient(supabase).rpc(
           "generate_credit_card_installments",
           { p_transaction_id: insertedId },
         );
@@ -249,6 +266,7 @@ export function PlanProvider({ children }: { children: ReactNode }) {
       }
       await invalidate();
       toast.success(payment ? "Compra no cartão salva e parcelada na fatura" : "Lançamento salvo na nuvem");
+      logAnalyticsEvent(account.id, "first_transaction");
       return true;
     } catch (error) {
       if (insertedId) {
@@ -271,23 +289,25 @@ export function PlanProvider({ children }: { children: ReactNode }) {
     await invalidate();
     toast.success("Lançamento excluído");
   };
-  const updateTransaction = async (id: string, values: Pick<Transaction, "date" | "amount" | "description">) => {
+  const updateTransaction = async (id: string, values: Pick<Transaction, "date" | "amount" | "description" | "type" | "category">) => {
     const account = requireUser();
     if (!account) return;
     try {
       const current = query.data?.transactions.find((transaction) => transaction.id === id);
       if (!current) throw new Error("Lançamento não encontrado.");
-      const parsed = transactionSchema.parse({ ...current, ...values });
+      const result = validateTransactionUpdate(current, values);
+      if (!result.success) throw new Error(result.error.issues[0]?.message ?? "Lançamento inválido.");
+      const parsed = result.data;
       const { error } = await supabase
         .from("transactions")
-        .update({ date: parsed.date, amount: parsed.amount, description: parsed.description })
+        .update({ date: parsed.date, amount: parsed.amount, description: parsed.description, type: parsed.type, category: parsed.category })
         .eq("user_id", account.id)
         .eq("id", id);
       if (error) throw error;
       await invalidate();
-      toast.success("Receita atualizada");
+      toast.success("Lançamento atualizado");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Não foi possível atualizar a receita.");
+      toast.error(error instanceof Error ? error.message : "Não foi possível atualizar o lançamento.");
       throw error;
     }
   };
@@ -301,20 +321,61 @@ export function PlanProvider({ children }: { children: ReactNode }) {
       }
       const plannedExpenses = { ...current.planned_expenses };
       delete plannedExpenses[category];
-      const { error } = await (supabase.from("monthly_budgets" as any) as any)
-        .upsert({
+      const { error } = await liveClient(supabase).from("monthly_budgets").upsert(
+        {
           user_id: account.id,
           month,
           planned_income: current.planned_income,
           planned_expenses: plannedExpenses,
           planned_income_sources: current.planned_income_sources,
           updated_at: new Date().toISOString(),
-        }, { onConflict: "user_id,month" });
+        },
+        { onConflict: "user_id,month" },
+      );
       if (error) throw error;
       await invalidate();
       toast.success("Despesa removida do orçamento");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Não foi possível excluir a despesa.");
+      throw error;
+    }
+  };
+  const saveBudget = async (
+    month: string,
+    values: {
+      planned_income: number;
+      planned_expenses: Record<string, number>;
+      planned_income_sources: Record<string, number>;
+    },
+  ) => {
+    const account = requireUser();
+    if (!account) return;
+    try {
+      if (!Number.isFinite(values.planned_income) || values.planned_income < 0)
+        throw new Error("Receita prevista inválida.");
+      for (const amount of [
+        ...Object.values(values.planned_expenses),
+        ...Object.values(values.planned_income_sources),
+      ]) {
+        if (!Number.isFinite(amount) || amount < 0) throw new Error("Valor do orçamento inválido.");
+      }
+      const { error } = await liveClient(supabase).from("monthly_budgets").upsert(
+        {
+          user_id: account.id,
+          month,
+          planned_income: values.planned_income,
+          planned_expenses: values.planned_expenses,
+          planned_income_sources: values.planned_income_sources,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "user_id,month" },
+      );
+      if (error) throw error;
+      await invalidate();
+      toast.success("Orçamento salvo");
+      logAnalyticsEvent(account.id, "first_budget");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível salvar o orçamento.");
       throw error;
     }
   };
@@ -374,18 +435,49 @@ export function PlanProvider({ children }: { children: ReactNode }) {
         planned_expenses: b.planned_expenses, planned_income_sources: b.planned_income_sources,
         updated_at: new Date().toISOString(),
       }));
-      const { error } = await (supabase.from("monthly_budgets" as any) as any)
+      const { error } = await liveClient(supabase)
+        .from("monthly_budgets")
         .upsert(rows, { onConflict: "user_id,month" });
       if (error) throw error;
     }
     if (unique.length) {
-      const rows = unique.map((t) => ({ ...transactionSchema.parse(t), user_id: account.id }));
-      const { error } = await supabase.from("transactions").insert(rows);
+      // Sem o `id`: o banco gera um novo e o tipo de insert (com
+      // `exactOptionalPropertyTypes`) rejeita `id: undefined`.
+      const rows = unique.map((t) => {
+        const { id: _id, ...parsed } = transactionSchema.parse(t);
+        return { ...parsed, user_id: account.id };
+      });
+      const { error } = await liveClient(supabase).from("transactions").insert(rows);
       if (error) throw error;
     }
     await invalidate();
     toast.success("Planilha importada com sucesso");
     return { inserted: unique.length, duplicates: data.transactions.length - unique.length };
+  };
+  const importStatement = async (rows: Omit<Transaction, "id">[]) => {
+    const account = requireUser();
+    if (!account) throw new Error("Entre na sua conta para importar.");
+    const existing = query.data?.transactions ?? [];
+    // Mesma chave de deduplicação do importCsv (ver src/lib/statement.ts).
+    const seen = new Set(existing.map((t) => statementDedupeKey(t)));
+    const unique = rows.filter((t) => {
+      const parsed = transactionSchema.parse(t);
+      const key = statementDedupeKey(parsed);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    if (unique.length) {
+      const dbRows = unique.map((t) => {
+        const { id: _id, ...parsed } = transactionSchema.parse(t);
+        return { ...parsed, user_id: account.id };
+      });
+      const { error } = await liveClient(supabase).from("transactions").insert(dbRows);
+      if (error) throw error;
+    }
+    await invalidate();
+    toast.success("Extrato importado com sucesso");
+    return { inserted: unique.length, duplicates: rows.length - unique.length };
   };
   const restore = async (value: unknown) => {
     const account = requireUser();
@@ -435,10 +527,12 @@ export function PlanProvider({ children }: { children: ReactNode }) {
         remove,
         updateTransaction,
         removeBudgetCategory,
+        saveBudget,
         clear,
         saveSettings,
         restore,
         importCsv,
+        importStatement,
         signOut,
       }}
     >
@@ -479,6 +573,7 @@ export function AuthForm() {
           options: { emailRedirectTo: window.location.origin, data: { display_name: name } },
         });
         if (error) throw error;
+        if (data.user) logAnalyticsEvent(data.user.id, "account_created");
         if (!data.session)
           setMessage("Conta criada! Confirme seu e-mail pelo link que enviamos antes de entrar.");
         else await navigate({ to: "/" });
