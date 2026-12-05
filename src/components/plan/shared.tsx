@@ -31,6 +31,7 @@ import {
   type TransactionType,
 } from "@/lib/finance";
 import { toast } from "sonner";
+import { describeError } from "@/lib/errors";
 
 const navigation = [
   { to: "/", label: "Início", icon: Home },
@@ -238,8 +239,11 @@ export function Confirm({
               try {
                 await onConfirm();
                 onOpenChange(false);
-              } catch {
-                toast.error("Não foi possível concluir. Tente novamente.");
+              } catch (error) {
+                // Mostra o motivo real em vez do genérico: antes, todo erro
+                // de exclusão virava "Não foi possível concluir", sem dizer
+                // o porquê — e o usuário tentava de novo sem saber o que era.
+                toast.error(`Não foi possível concluir. ${describeError(error)}`);
               } finally {
                 setBusy(false);
               }

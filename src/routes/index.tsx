@@ -710,13 +710,33 @@ function Index() {
           open={!!deletingBill}
           onOpenChange={(open) => { if (!open) setDeletingBill(null); }}
           title="Excluir despesa do mês?"
-          description={deletingBill ? `A categoria “${deletingBill}” será removida do orçamento de ${monthName(month)}. ${paidByCategory.has(deletingBill) ? "O lançamento que marcou esta conta como paga também será excluído." : ""} Esta ação não pode ser desfeita.` : "Esta ação não pode ser desfeita."}
+          description={(() => {
+            if (!deletingBill) return "Esta ação não pode ser desfeita.";
+            const budget = p.budgets.find((item) => item.month === month);
+            const isPlanned = !!budget && deletingBill in budget.planned_expenses;
+            const paidNote = paidByCategory.has(deletingBill) ? " O lançamento que marcou esta conta como paga também será excluído." : "";
+            return isPlanned
+              ? `A categoria “${deletingBill}” será removida do orçamento de ${monthName(month)}.${paidNote} Esta ação não pode ser desfeita.`
+              : `A fatura “${deletingBill}” de ${monthName(month)} será excluída.${paidNote} Esta ação não pode ser desfeita.`;
+          })()}
           label="Excluir despesa"
           onConfirm={async () => {
-            if (deletingBill) {
-              const payment = paidByCategory.get(deletingBill);
-              if (payment) await p.remove(payment.id);
+            if (!deletingBill) return;
+            const payment = paidByCategory.get(deletingBill);
+            const budget = p.budgets.find((item) => item.month === month);
+            const isPlanned = !!budget && deletingBill in budget.planned_expenses;
+            if (isPlanned) {
+              // Confere antes de apagar qualquer coisa: antes, a baixa era
+              // apagada e só depois vinha "despesa não encontrada neste
+              // orçamento" — e a conta ficava sem a baixa.
               await p.removeBudgetCategory(month, deletingBill);
+              if (payment) await p.remove(payment.id);
+            } else {
+              // Conta vinda da fatura do cartão (ex.: "Fatura C6"): não
+              // existe no orçamento — exclui as faturas do mês (e a baixa,
+              // se houver) em vez de procurar a categoria no orçamento.
+              for (const invoice of monthInvoices) await p.removeInvoice(invoice.id);
+              if (payment) await p.remove(payment.id);
             }
             setDeletingBill(null);
           }}

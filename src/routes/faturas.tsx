@@ -174,21 +174,8 @@ function InvoicesPage() {
 
   async function removeInvoice() {
     if (!p.user || !deletingInvoice) return;
-    try {
-      const { error } = await liveClient(supabase)
-        .from("credit_card_invoices")
-        .delete()
-        .eq("user_id", p.user.id)
-        .eq("id", deletingInvoice.id);
-      if (error) throw error;
-      await p.refetch();
-      setDeletingInvoice(null);
-      toast.success("Fatura excluída.");
-    } catch (error) {
-      console.error("Erro ao excluir fatura:", error);
-      toast.error("Não foi possível excluir esta fatura. Ela pode ter compras ou parcelas vinculadas.");
-      throw error;
-    }
+    await p.removeInvoice(deletingInvoice.id);
+    setDeletingInvoice(null);
   }
 
   async function deactivateCard() {
