@@ -93,6 +93,21 @@ export const isReceivable = (t: Transaction) => normalizeTransaction(t).status =
 /** Verdadeiro quando a transação é uma baixa de conta do orçamento do mês. */
 export const isBillSettlement = (t: Transaction) =>
   normalizeTransaction(t).kind === "bill_settlement";
+
+/**
+ * Despesas que aparecem na home do mês: toda despesa do mês, não só a
+ * baixa de conta do orçamento. Uma despesa comum (ex.: gasolina) tem a
+ * data no mês; a baixa mantém o mês no sufixo da descrição.
+ */
+export const monthExpenses = (transactions: Transaction[], month: string) =>
+  transactions
+    .filter(
+      (t) =>
+        t.type === "despesa" &&
+        (t.date.startsWith(month) ||
+          (isBillSettlement(t) && t.description.endsWith(" | " + month))),
+    )
+    .sort((a, b) => b.date.localeCompare(a.date));
 export const typeLabels: Record<TransactionType, string> = {
   despesa: "Despesa",
   recebimento: "Recebimento",
