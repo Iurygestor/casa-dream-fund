@@ -281,14 +281,21 @@ export function PlanProvider({ children }: { children: ReactNode }) {
   const remove = async (id: string) => {
     const account = requireUser();
     if (!account) return;
-    const { error } = await supabase
-      .from("transactions")
-      .delete()
-      .eq("user_id", account.id)
-      .eq("id", id);
-    if (error) throw error;
-    await invalidate();
-    toast.success("Lançamento excluído");
+    try {
+      const { error } = await supabase
+        .from("transactions")
+        .delete()
+        .eq("user_id", account.id)
+        .eq("id", id);
+      if (error) throw error;
+      await invalidate();
+      toast.success("Lançamento excluído");
+    } catch (error) {
+      // Antes, uma falha aqui não mostrava nada: o botão só ficava em
+      // "Aguarde…" e parecia que excluir não funcionava.
+      toast.error(`Não foi possível excluir. ${describeError(error)}`);
+      throw error;
+    }
   };
   const updateTransaction = async (id: string, values: Pick<Transaction, "date" | "amount" | "description" | "type" | "category">) => {
     const account = requireUser();
