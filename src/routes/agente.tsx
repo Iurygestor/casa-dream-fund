@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Sparkles, Check, X, ArrowUpRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { usePlan } from "@/components/plan/provider";
+import { TextExpenseChat } from "@/components/plan/text-expense-chat";
 import { PageHeading, SectionHeading, Empty, CloudNotice, Confirm } from "@/components/plan/shared";
 import { money, monthName } from "@/lib/finance";
 import { pageHead } from "@/lib/metadata";
@@ -27,7 +28,7 @@ export const Route = createFileRoute("/agente")({
   head: () =>
     pageHead(
       "Agente",
-      "Resumo do dia e recomendações do agente financeiro — sempre com explicação, nunca com ação silenciosa em dinheiro.",
+      "Resumo do dia, recomendações e registro de despesas por texto — sempre com explicação, nunca com ação silenciosa em dinheiro.",
     ),
   component: AgentPage,
 });
@@ -156,6 +157,8 @@ function AgentPage() {
         title="Resumo do dia"
         description="O agente percebe, explica e sugere. Ele nunca move dinheiro, paga conta ou altera limite — toda ação precisa da sua aprovação."
       />
+
+      <TextExpenseChat />
 
       <section className="panel settings-panel" aria-label="Resumo do dia">
         <h2>
