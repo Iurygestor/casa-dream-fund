@@ -40,6 +40,7 @@ import {
   BILL_SETTLEMENT_PREFIX,
   isBillSettlement,
   isReceivable,
+  monthExpenses as monthExpensesFor,
   normalizeTransaction,
   parseDecimal,
 } from "@/lib/finance";
@@ -138,6 +139,11 @@ function Index() {
       // por isso o sufixo continua sendo conferido aqui.
       transaction.description.endsWith(" | " + month),
   );
+  // Toda despesa do mês aparece na home — não só a baixa de conta do
+  // orçamento. Antes, uma despesa comum (ex.: gasolina lançada no /lancar
+  // ou na compra rápida) sumia desta lista, e parecia não ter sido salva.
+  const monthExpenses = monthExpensesFor(p.transactions, month);
+  const expenseTotal = monthExpenses.reduce((sum, transaction) => sum + transaction.amount, 0);
   const paidByCategory = new Map(
     paymentTransactions.map((transaction) => [transaction.category ?? "", transaction]),
   );
@@ -665,30 +671,36 @@ function Index() {
 
       <section className="transactions-section month-payments-section">
         <SectionHeading title="Despesas do mês" aside={<span>SAÍDAS CONFIRMADAS</span>} />
-        {paymentTransactions.length ? (
-          <div className="transaction-list">
-            {paymentTransactions.map((transaction) => (
-              <div className="transaction-row month-payment-row" key={transaction.id}>
-                <span className="transaction-icon tone-despesa"><ArrowUpRight size={17} /></span>
-                <div className="transaction-info">
-                  <strong>{transaction.category}</strong>
-                  <span>Pago em {dateValue(transaction.date).toLocaleDateString("pt-BR")}</span>
-                </div>
-                <strong className="transaction-value month-payment-value">− {money(transaction.amount)}</strong>
-                <div className="income-entry-actions">
-                  <Button variant="ghost" size="icon" title="Editar despesa" aria-label={`Editar despesa ${transaction.category ?? ""}`} onClick={() => openEdit(transaction)}>
-                    <Pencil size={15} />
-                  </Button>
-                  <Button variant="ghost" size="icon" title="Excluir despesa" aria-label={`Excluir despesa ${transaction.category ?? ""}`} onClick={() => setDeletingPayment(transaction.id)}>
-                    <Trash2 size={15} />
-                  </Button>
-                </div>
-              </div>
-            ))}
+        <div className="panel income-panel">
+          <div className="income-panel-total">
+            <span>Total gasto no mês</span>
+            <strong>{money(expenseTotal)}</strong>
           </div>
-        ) : (
-          <div className="panel no-payments-empty">Ainda sem saídas. Toque em uma conta acima para dar baixa.</div>
-        )}
+          {monthExpenses.length ? (
+            <div className="transaction-list">
+              {monthExpenses.map((transaction) => (
+                <div className="transaction-row month-payment-row" key={transaction.id}>
+                  <span className="transaction-icon tone-despesa"><ArrowUpRight size={17} /></span>
+                  <div className="transaction-info">
+                    <strong>{isBillSettlement(transaction) ? transaction.category : (transaction.description || transaction.category)}</strong>
+                    <span>{isBillSettlement(transaction) ? "Pago em " : ""}{dateValue(transaction.date).toLocaleDateString("pt-BR")}</span>
+                  </div>
+                  <strong className="transaction-value month-payment-value">− {money(transaction.amount)}</strong>
+                  <div className="income-entry-actions">
+                    <Button variant="ghost" size="icon" title="Editar despesa" aria-label={`Editar despesa ${transaction.category ?? ""}`} onClick={() => openEdit(transaction)}>
+                      <Pencil size={15} />
+                    </Button>
+                    <Button variant="ghost" size="icon" title="Excluir despesa" aria-label={`Excluir despesa ${transaction.category ?? ""}`} onClick={() => setDeletingPayment(transaction.id)}>
+                      <Trash2 size={15} />
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="no-payments-empty">Ainda sem saídas neste mês.</div>
+          )}
+        </div>
         <Confirm
           open={!!deletingBill}
           onOpenChange={(open) => { if (!open) setDeletingBill(null); }}
@@ -739,8 +751,10 @@ function Index() {
           onOpenChange={(open) => { if (!open) setDeletingPayment(null); }}
           title="Excluir despesa?"
           description={(() => {
-            const item = paymentTransactions.find((transaction) => transaction.id === deletingPayment);
-            return item ? `${item.category ?? "Despesa"} • ${money(item.amount)}. A baixa desta conta também será removida.` : "Esta ação não pode ser desfeita.";
+            const item = monthExpenses.find((transaction) => transaction.id === deletingPayment);
+            if (!item) return "Esta ação não pode ser desfeita.";
+            const label = isBillSettlement(item) ? (item.category ?? "Despesa") : (item.description || item.category || "Despesa");
+            return `${label} • ${money(item.amount)}.${isBillSettlement(item) ? " A baixa desta conta também será removida." : ""} Esta ação não pode ser desfeita.`;
           })()}
           onConfirm={async () => {
             if (deletingPayment) await p.remove(deletingPayment);

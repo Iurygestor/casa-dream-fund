@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   backfillTransactionFields,
   isBillSettlement,
+  monthExpenses,
   isReceivable,
   normalizeTransaction,
   transactionSchema,
@@ -211,5 +212,20 @@ describe("transactionSchema com as novas colunas", () => {
         kind: "outro",
       }),
     ).toThrow();
+  });
+});
+
+describe("monthExpenses (o que a home mostra em Despesas do mês)", () => {
+  it("inclui despesa comum do mês, não só baixa de conta", () => {
+    const list = monthExpenses(
+      [
+        row({ id: "1", type: "despesa", date: "2026-12-05", amount: 100, category: "Gasolina", description: "Gasolina" }),
+        row({ id: "2", type: "despesa", date: "2026-12-04", amount: 40, category: "Internet", description: "Baixa de conta: Internet | 2026-12" }),
+        row({ id: "3", type: "despesa", date: "2026-11-30", amount: 50, category: "Gasolina", description: "Gasolina" }),
+        row({ id: "4", type: "recebimento", date: "2026-12-01", amount: 200, description: "Salário" }),
+      ],
+      "2026-12",
+    );
+    expect(list.map((t) => t.id)).toEqual(["1", "2"]);
   });
 });
