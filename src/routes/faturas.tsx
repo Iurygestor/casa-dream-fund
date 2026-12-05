@@ -8,6 +8,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { liveClient } from "@/integrations/supabase/live-tables";
 import { PageHeading, Empty, CloudNotice, Confirm, SectionHeading } from "@/components/plan/shared";
 import { money, monthName, dateValue, parseDecimal } from "@/lib/finance";
+import { describeError } from "@/lib/errors";
 import { pageHead } from "@/lib/metadata";
 import { toast } from "sonner";
 
@@ -116,7 +117,7 @@ function InvoicesPage() {
       toast.success(editing ? "Cartão atualizado." : "Cartão cadastrado.");
     } catch (error) {
       console.error("Erro ao salvar cartão:", error);
-      toast.error("Não foi possível salvar o cartão. Tente novamente.");
+      toast.error(`Não foi possível salvar o cartão. ${describeError(error)}`);
     } finally {
       setSaving(false);
     }
@@ -165,7 +166,7 @@ function InvoicesPage() {
       toast.success("Fatura atualizada.");
     } catch (error) {
       console.error("Erro ao atualizar fatura:", error);
-      toast.error("Não foi possível atualizar a fatura. Verifique se existem compras vinculadas.");
+      toast.error(`Não foi possível atualizar a fatura. ${describeError(error)}`);
     } finally {
       setSavingInvoice(false);
     }
