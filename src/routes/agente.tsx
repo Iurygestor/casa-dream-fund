@@ -4,6 +4,7 @@ import { Sparkles, Check, X, ArrowUpRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { usePlan } from "@/components/plan/provider";
 import { TextExpenseChat } from "@/components/plan/text-expense-chat";
+import { loadAgentFabState, showAgentFab } from "@/components/plan/agent-fab";
 import { PageHeading, SectionHeading, Empty, CloudNotice, Confirm } from "@/components/plan/shared";
 import { money, monthName } from "@/lib/finance";
 import { pageHead } from "@/lib/metadata";
@@ -37,8 +38,17 @@ function AgentPage() {
   const p = usePlan();
   const storageUserId = p.user?.id ?? "guest";
   const [dismissed, setDismissed] = useState<string[]>([]);
+  const [fabHidden, setFabHidden] = useState(false);
   const [depositConfirm, setDepositConfirm] = useState<Recommendation | null>(null);
   const [applying, setApplying] = useState(false);
+
+  useEffect(() => {
+    const refresh = () => setFabHidden(loadAgentFabState(storageUserId).hidden);
+    refresh();
+    window.addEventListener("grana:agent-fab-changed", refresh);
+    return () => window.removeEventListener("grana:agent-fab-changed", refresh);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.user?.id]);
 
   useEffect(() => {
     setDismissed(loadDismissedRecommendationIds(storageUserId));
@@ -159,6 +169,14 @@ function AgentPage() {
       />
 
       <TextExpenseChat />
+      {fabHidden && (
+        <p className="subtle-note">
+          A bolinha do agente está escondida.{" "}
+          <Button variant="link" onClick={() => showAgentFab(storageUserId)}>
+            Mostrar a bolinha do agente em todas as telas
+          </Button>
+        </p>
+      )}
 
       <section className="panel settings-panel" aria-label="Resumo do dia">
         <h2>
