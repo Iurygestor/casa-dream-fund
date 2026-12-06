@@ -1,6 +1,8 @@
 import { describe, expect, it, beforeEach } from "vitest";
 import {
   createRecurringRule,
+  findGeneratedTransaction,
+  generatedTransactionFor,
   recurringDue,
   generateRecurringTransactions,
   loadRecurringRules,
@@ -49,6 +51,17 @@ describe("Lançamentos recorrentes", () => {
   it("não ultrapassa o fim do mês (dia 31 em fevereiro vira dia 28)", () => {
     const { transactions } = generateRecurringTransactions([rule({ dayOfMonth: 31 })], "2027-02");
     expect(transactions[0]?.date).toBe("2027-02-28");
+  });
+
+  it("acha o lançamento gerado pela regra no mês", () => {
+    const generated = { ...generatedTransactionFor(rule(), "2026-12"), id: "tx-1" };
+    const other = { ...generated, id: "tx-2", description: "Outra coisa" };
+    expect(findGeneratedTransaction(rule(), [other, generated], "2026-12")?.id).toBe("tx-1");
+    // Valor ou mês diferente não é o lançamento da regra.
+    expect(
+      findGeneratedTransaction(rule({ amount: 900 }), [generated], "2026-12"),
+    ).toBeUndefined();
+    expect(findGeneratedTransaction(rule(), [generated], "2027-01")).toBeUndefined();
   });
 
   it("gera recebimento sem categoria", () => {
