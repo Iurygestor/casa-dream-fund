@@ -1,15 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { Sparkles, X } from "lucide-react";
-import { useLocation } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { usePlan } from "@/components/plan/provider";
-import { TextExpenseChat } from "@/components/plan/text-expense-chat";
 
 /**
  * Bolinha do agente, visível em todas as telas (menos na própria página
  * do Agente, onde o chat já está aberto).
  *
- * - Toque abre o chat; arrastar move a bolinha pela tela (a posição fica
- *   salva por usuário).
+ * - Toque abre o chat em tela cheia (/agente); arrastar move a bolinha
+ *   pela tela (a posição fica salva por usuário).
  * - O X tira a bolinha da tela; ela volta pela página do Agente, no botão
  *   "Mostrar a bolinha do agente".
  */
@@ -56,7 +55,7 @@ export function AgentFab() {
   const p = usePlan();
   const userId = p.user?.id ?? "guest";
   const pathname = useLocation({ select: (l) => l.pathname });
-  const [open, setOpen] = useState(false);
+  const navigate = useNavigate();
   const [state, setState] = useState<AgentFabState>(() => loadAgentFabState(userId));
   const drag = useRef<{ startX: number; startY: number; baseX: number; baseY: number; moved: boolean } | null>(null);
 
@@ -111,7 +110,8 @@ export function AgentFab() {
     if (d.moved) {
       persist({ ...state, x: state.x, y: state.y });
     } else {
-      setOpen((o) => !o);
+      // Toque sem arrastar: abre o chat em tela cheia.
+      void navigate({ to: "/agente" });
     }
   }
 
@@ -123,40 +123,25 @@ export function AgentFab() {
       : undefined;
 
   return (
-    <>
-      <div className="agent-fab-wrap" style={style}>
-        <button
-          type="button"
-          className="agent-fab"
-          aria-label={open ? "Fechar agente" : "Abrir agente"}
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-        >
-          <Sparkles size={24} />
-        </button>
-        <button
-          type="button"
-          className="agent-fab-hide"
-          aria-label="Tirar a bolinha do agente da tela"
-          onClick={() => persist({ ...state, hidden: true })}
-        >
-          <X size={12} />
-        </button>
-      </div>
-      {open && (
-        <div className="agent-fab-panel" role="dialog" aria-label="Agente">
-          <button
-            type="button"
-            className="agent-fab-panel-close"
-            aria-label="Fechar o chat do agente"
-            onClick={() => setOpen(false)}
-          >
-            <X size={18} />
-          </button>
-          <TextExpenseChat />
-        </div>
-      )}
-    </>
+    <div className="agent-fab-wrap" style={style}>
+      <button
+        type="button"
+        className="agent-fab"
+        aria-label="Abrir agente"
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+      >
+        <Sparkles size={24} />
+      </button>
+      <button
+        type="button"
+        className="agent-fab-hide"
+        aria-label="Tirar a bolinha do agente da tela"
+        onClick={() => persist({ ...state, hidden: true })}
+      >
+        <X size={12} />
+      </button>
+    </div>
   );
 }

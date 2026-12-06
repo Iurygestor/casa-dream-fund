@@ -27,7 +27,7 @@ type QuickReplies =
  * parcelas, pergunta o que faltar e só salva depois da confirmação. Perguntas
  * como "quanto gastei esse mês?" são respondidas com os números do plano.
  */
-export function TextExpenseChat() {
+export function TextExpenseChat({ full = false }: { full?: boolean }) {
   const p = usePlan();
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
@@ -211,15 +211,18 @@ export function TextExpenseChat() {
     quickReplies === null;
 
   return (
-    <section className="panel settings-panel" aria-label="Registrar despesa por texto">
+    <section
+      className={`panel settings-panel${full ? " text-chat-full" : ""}`}
+      aria-label={full ? "Agente" : "Registrar despesa por texto"}
+    >
       <h2>
         <MessageSquareText size={17} />
-        Registrar por texto
+        {full ? "Agente" : "Registrar por texto"}
       </h2>
       <p className="subtle-note">
-        Escreva como falaria no chat — valor, forma de pagamento e parcelas — ou pergunte
-        como tá seu financeiro. Sem IA: só análise das palavras, e nada é salvo sem você
-        confirmar.
+        {full
+          ? "Escreva como falaria no chat — eu entendo a despesa, pergunto o que faltar e só salvo depois que você confirmar. Também respondo como tá seu financeiro."
+          : "Escreva como falaria no chat — valor, forma de pagamento e parcelas — ou pergunte como tá seu financeiro. Sem IA: só análise das palavras, e nada é salvo sem você confirmar."}
       </p>
       <div className="text-chat-messages">
         {messages.map((m, i) => (
