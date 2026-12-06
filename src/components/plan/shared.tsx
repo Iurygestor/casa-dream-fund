@@ -129,7 +129,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <span className={`nav-icon ${to === "/lancar" ? "launch-icon" : ""}`}>
                 <Icon size={21} />
               </span>
-              <span>{label}</span>
+              <span className="nav-label">{label}</span>
             </Link>
           </Button>
         ))}
