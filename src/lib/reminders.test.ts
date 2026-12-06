@@ -95,7 +95,7 @@ describe("Lembretes", () => {
     const bill = reminders.find((r) => r.kind === "bill_due");
     expect(bill).toBeDefined();
     expect(bill?.detail).toContain("Internet");
-    expect(bill?.action.to).toBe("/");
+    expect(bill?.action.to).toBe("/dashboard");
   });
 
   it("não avisa conta paga com o valor exato da baixa", () => {

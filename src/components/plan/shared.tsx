@@ -19,6 +19,7 @@ import {
   Gift,
   Wallet,
   Check,
+  ChevronDown,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -164,6 +165,43 @@ export function SectionHeading({ title, aside }: { title: string; aside?: ReactN
       <h2>{title}</h2>
       {aside}
     </div>
+  );
+}
+/**
+ * Revelação progressiva: detalhe escondido atrás de um toque, sem sair da
+ * página. Usa <details>/<summary> nativos — acessível e sem estado em JS.
+ * Com `panel`, vira uma seção com o mesmo visual dos demais painéis.
+ */
+export function Disclosure({
+  title,
+  aside,
+  defaultOpen = false,
+  panel = false,
+  ariaLabel,
+  children,
+}: {
+  title: ReactNode;
+  aside?: ReactNode;
+  defaultOpen?: boolean;
+  panel?: boolean;
+  ariaLabel?: string;
+  children: ReactNode;
+}) {
+  const details = (
+    <details className="disclosure" open={defaultOpen || undefined}>
+      <summary className="disclosure-summary">
+        <span className="disclosure-title">{title}</span>
+        {aside ? <span className="disclosure-aside">{aside}</span> : null}
+        <ChevronDown size={17} className="disclosure-chevron" aria-hidden />
+      </summary>
+      <div className="disclosure-body">{children}</div>
+    </details>
+  );
+  if (!panel) return details;
+  return (
+    <section className="panel settings-panel" aria-label={ariaLabel}>
+      {details}
+    </section>
   );
 }
 export function Progress({ value, className = "" }: { value: number; className?: string }) {
