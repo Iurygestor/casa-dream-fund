@@ -58,6 +58,12 @@ import {
 import { loadImportedTransactions } from "@/lib/bank-ingestion";
 import { computeReminders } from "@/lib/reminders";
 import {
+  findGeneratedTransaction,
+  generatedTransactionFor,
+  loadRecurringRules,
+  type RecurringRule,
+} from "@/lib/recurring";
+import {
   learnFromCorrection,
   loadCategorizationRules,
   saveCategorizationRules,
@@ -77,7 +83,15 @@ export const Route = createFileRoute("/dashboard")({
   component: Dashboard,
 });
 
-type Bill = { category: (typeof categories)[number]; amount: number; dueDate?: string };
+type Bill = {
+  category: (typeof categories)[number];
+  amount: number;
+  dueDate?: string;
+  /** Nome exibido (descrição da regra); sem ele, mostra a categoria. */
+  label?: string;
+  /** Conta vinda de uma regra recorrente (não do orçamento). */
+  ruleId?: string;
+};
 type BillFilter = "all" | "pending" | "paid";
 const paymentDescription = (category: string, month: string) => BILL_SETTLEMENT_PREFIX + category + " | " + month;
 
@@ -107,6 +121,11 @@ function Dashboard() {
   };
   const [deletingBill, setDeletingBill] = useState<string | null>(null);
   const [deletingReceivable, setDeletingReceivable] = useState<string | null>(null);
+  const [recurringRules, setRecurringRules] = useState<RecurringRule[]>([]);
+  useEffect(() => {
+    setRecurringRules(p.user ? loadRecurringRules(p.user.id) : []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.user?.id]);
   const monthlyPlan = p.budgets.find((item) => item.month === month);
   const plannedIncome = monthlyPlan?.planned_income ?? 0;
   const plannedCategories = Object.entries(monthlyPlan?.planned_expenses ?? {})
@@ -122,6 +141,28 @@ function Dashboard() {
   const bills: Bill[] = plannedCategories.map((item) => ({ ...item }));
   if (invoiceTotal > 0 && !bills.some((item) => item.category === "Fatura C6")) {
     bills.push({ category: "Fatura C6", amount: invoiceTotal, dueDate: monthInvoices.map((invoice) => invoice.due_date).sort()[0] });
+  }
+  // Despesas recorrentes geradas no mês também são contas a pagar: sem
+  // isso elas apareciam em "Despesas do mês" mas não havia onde dar baixa.
+  // Quando a categoria já está no orçamento, a conta do orçamento cobre —
+  // uma segunda linha igual só confundiria a baixa (que é por categoria).
+  const plannedCategorySet = new Set(plannedCategories.map((item) => item.category));
+  for (const rule of recurringRules) {
+    if (
+      rule.type !== "despesa" ||
+      !rule.category ||
+      rule.lastGeneratedMonth !== month ||
+      plannedCategorySet.has(rule.category)
+    ) {
+      continue;
+    }
+    bills.push({
+      category: rule.category,
+      amount: rule.amount,
+      dueDate: generatedTransactionFor(rule, month).date,
+      label: rule.description,
+      ruleId: rule.id,
+    });
   }
   bills.sort((a, b) => b.amount - a.amount);
   const receivables = p.transactions.filter(
@@ -335,25 +376,59 @@ function Dashboard() {
     }
   };
 
+  // Regra recorrente que gerou a despesa desta conta no mês (se houver).
+  // Vale para a conta recorrente e para a conta do orçamento cuja categoria
+  // e valor batem com uma regra gerada — nos dois casos a baixa precisa
+  // trocar o lançamento gerado pela baixa, senão o mês conta duas vezes.
+  const matchingRule = (bill: Bill) =>
+    recurringRules.find(
+      (rule) =>
+        rule.type === "despesa" &&
+        rule.category === bill.category &&
+        rule.amount === bill.amount &&
+        rule.lastGeneratedMonth === month,
+    );
+
+  const payBill = async (bill: Bill) => {
+    const existing = paidByCategory.get(bill.category);
+    if (existing) await p.remove(existing.id);
+    const rule = matchingRule(bill);
+    if (rule) {
+      const generated = findGeneratedTransaction(rule, p.transactions, month);
+      if (generated) await p.remove(generated.id);
+    }
+    await p.add(
+      {
+        date: isoDate(),
+        type: "despesa",
+        amount: bill.amount,
+        category: bill.category,
+        description: paymentDescription(bill.category, month),
+      },
+      false,
+    );
+  };
+
+  const unpayBill = async (bill: Bill) => {
+    const existing = paidByCategory.get(bill.category);
+    if (!existing || existing.amount !== bill.amount) return;
+    await p.remove(existing.id);
+    const rule = matchingRule(bill);
+    if (rule) {
+      // Recria o lançamento gerado, para a despesa voltar a aparecer em
+      // "Despesas do mês" como pendente.
+      await p.add(generatedTransactionFor(rule, month), false);
+    }
+  };
+
   const toggleBill = async (bill: Bill) => {
     if (busyBill || bulkBusy) return;
     setBusyBill(bill.category);
     const existing = paidByCategory.get(bill.category);
     const isSamePayment = !!existing && existing.amount === bill.amount;
     try {
-      if (existing) await p.remove(existing.id);
-      if (!isSamePayment) {
-        await p.add(
-          {
-            date: isoDate(),
-            type: "despesa",
-            amount: bill.amount,
-            category: bill.category,
-            description: paymentDescription(bill.category, month),
-          },
-          false,
-        );
-      }
+      if (isSamePayment) await unpayBill(bill);
+      else await payBill(bill);
     } finally {
       setBusyBill(null);
     }
@@ -365,23 +440,11 @@ function Dashboard() {
     try {
     if (allPaid) {
       for (const bill of bills) {
-        const transaction = paidByCategory.get(bill.category);
-        if (transaction && transaction.amount === bill.amount) await p.remove(transaction.id);
+        await unpayBill(bill);
       }
     } else {
       for (const bill of pendingBills) {
-        const previous = paidByCategory.get(bill.category);
-        if (previous) await p.remove(previous.id);
-        await p.add(
-          {
-            date: isoDate(),
-            type: "despesa",
-            amount: bill.amount,
-            category: bill.category,
-            description: paymentDescription(bill.category, month),
-          },
-          false,
-        );
+        await payBill(bill);
       }
     }
     } finally {
@@ -628,23 +691,26 @@ function Dashboard() {
                 const paid = !!transaction && transaction.amount === bill.amount;
                 const isBusy = busyBill === bill.category || bulkBusy;
                 return (
-                  <div className={`bill-row-with-delete ${paid ? "has-delete" : ""}`} key={bill.category}>
+                  <div className={`bill-row-with-delete ${paid ? "has-delete" : ""}`} key={bill.ruleId ?? bill.category}>
                     <button
                       type="button"
                       className={`bill-row ${paid ? "is-paid" : ""}`}
                       onClick={() => void toggleBill(bill)}
                       disabled={isBusy}
                       aria-pressed={paid}
-                      aria-label={`${paid ? "Desfazer baixa de" : "Dar baixa em"} ${bill.category}`}
+                      aria-label={`${paid ? "Desfazer baixa de" : "Dar baixa em"} ${bill.label ?? bill.category}`}
                     >
                       <span className="bill-check">{isBusy ? <span className="bill-spinner" /> : paid ? <Check size={17} /> : <Circle size={21} />}</span>
                       <span className="bill-main">
-                        <strong>{bill.category}</strong>
+                        <strong>{bill.label ?? bill.category}</strong>
                         <span>{paid && transaction ? `Pago em ${dateValue(transaction.date).toLocaleDateString("pt-BR")}` : bill.dueDate ? `Vencimento ${dateValue(bill.dueDate).toLocaleDateString("pt-BR")}` : "Vencimento não informado"}</span>
                       </span>
                       <span className={`bill-status ${paid ? "paid" : "pending"}`}>{paid ? "Pago" : "A pagar"}</span>
                       <strong className="bill-amount">{money(bill.amount)}</strong>
                     </button>
+                    {/* Conta recorrente não vive no orçamento: a regra é gerenciada
+                        em Lançamentos e o lançamento, em "Despesas do mês". */}
+                    {!bill.ruleId && (
                     <Button
                       type="button"
                       variant="ghost"
@@ -657,6 +723,7 @@ function Dashboard() {
                     >
                       <Trash2 size={16} />
                     </Button>
+                    )}
                   </div>
                 );
               })}

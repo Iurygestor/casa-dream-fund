@@ -66,27 +66,56 @@ export function recurringDue(rules: RecurringRule[], month: string): RecurringRu
 }
 
 /**
- * Gera as transações do mês para as regras devidas. A data usa o dia da
- * regra, sem ultrapassar o fim do mês (ex.: dia 31 em fevereiro vira dia 28).
- * Devolve as transações e as regras com `lastGeneratedMonth` atualizado.
+ * O lançamento que uma regra gera no mês. A data usa o dia da regra, sem
+ * ultrapassar o fim do mês (ex.: dia 31 em fevereiro vira dia 28).
+ */
+export function generatedTransactionFor(
+  rule: RecurringRule,
+  month: string,
+): Omit<Transaction, "id"> {
+  const lastDay = Number(monthEnd(month).slice(8, 10));
+  const day = Math.min(rule.dayOfMonth, lastDay);
+  const { id: _id, ...parsed } = transactionSchema.parse({
+    date: `${month}-${String(day).padStart(2, "0")}`,
+    type: rule.type,
+    amount: rule.amount,
+    category: rule.type === "despesa" ? rule.category : null,
+    description: rule.description,
+  });
+  return parsed;
+}
+
+/**
+ * Acha o lançamento gerado por uma regra no mês: a geração usa exatamente
+ * descrição, valor, categoria e data (a mesma chave da deduplicação do
+ * extrato), então um lançamento editado à mão deixa de ser reconhecido.
+ */
+export function findGeneratedTransaction(
+  rule: RecurringRule,
+  transactions: Transaction[],
+  month: string,
+): Transaction | undefined {
+  const expected = generatedTransactionFor(rule, month);
+  return transactions.find(
+    (t) =>
+      t.type === expected.type &&
+      t.date === expected.date &&
+      t.amount === expected.amount &&
+      (t.category ?? null) === (expected.category ?? null) &&
+      t.description === expected.description,
+  );
+}
+
+/**
+ * Gera as transações do mês para as regras devidas. Devolve as transações
+ * e as regras com `lastGeneratedMonth` atualizado.
  */
 export function generateRecurringTransactions(
   rules: RecurringRule[],
   month: string,
 ): { transactions: Omit<Transaction, "id">[]; rules: RecurringRule[] } {
   const due = recurringDue(rules, month);
-  const lastDay = Number(monthEnd(month).slice(8, 10));
-  const transactions = due.map((rule) => {
-    const day = Math.min(rule.dayOfMonth, lastDay);
-    const { id: _id, ...parsed } = transactionSchema.parse({
-      date: `${month}-${String(day).padStart(2, "0")}`,
-      type: rule.type,
-      amount: rule.amount,
-      category: rule.type === "despesa" ? rule.category : null,
-      description: rule.description,
-    });
-    return parsed;
-  });
+  const transactions = due.map((rule) => generatedTransactionFor(rule, month));
   const generatedIds = new Set(due.map((rule) => rule.id));
   return {
     transactions,
