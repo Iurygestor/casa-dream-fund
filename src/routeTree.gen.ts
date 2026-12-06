@@ -14,6 +14,7 @@ import { Route as AgenteRouteImport } from './routes/agente'
 import { Route as AjustesRouteImport } from './routes/ajustes'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as BancoRouteImport } from './routes/banco'
+import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as FaturasRouteImport } from './routes/faturas'
 import { Route as LancarRouteImport } from './routes/lancar'
 import { Route as OrcamentoRouteImport } from './routes/orcamento'
@@ -46,6 +47,11 @@ const AuthRoute = AuthRouteImport.update({
 const BancoRoute = BancoRouteImport.update({
   id: '/banco',
   path: '/banco',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DashboardRoute = DashboardRouteImport.update({
+  id: '/dashboard',
+  path: '/dashboard',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FaturasRoute = FaturasRouteImport.update({
@@ -95,6 +101,7 @@ export interface FileRoutesByFullPath {
   '/ajustes': typeof AjustesRoute
   '/auth': typeof AuthRoute
   '/banco': typeof BancoRoute
+  '/dashboard': typeof DashboardRoute
   '/faturas': typeof FaturasRoute
   '/lancar': typeof LancarRoute
   '/orcamento': typeof OrcamentoRoute
@@ -110,6 +117,7 @@ export interface FileRoutesByTo {
   '/ajustes': typeof AjustesRoute
   '/auth': typeof AuthRoute
   '/banco': typeof BancoRoute
+  '/dashboard': typeof DashboardRoute
   '/faturas': typeof FaturasRoute
   '/lancar': typeof LancarRoute
   '/orcamento': typeof OrcamentoRoute
@@ -126,6 +134,7 @@ export interface FileRoutesById {
   '/ajustes': typeof AjustesRoute
   '/auth': typeof AuthRoute
   '/banco': typeof BancoRoute
+  '/dashboard': typeof DashboardRoute
   '/faturas': typeof FaturasRoute
   '/lancar': typeof LancarRoute
   '/orcamento': typeof OrcamentoRoute
@@ -143,6 +152,7 @@ export interface FileRouteTypes {
     | '/ajustes'
     | '/auth'
     | '/banco'
+    | '/dashboard'
     | '/faturas'
     | '/lancar'
     | '/orcamento'
@@ -158,6 +168,7 @@ export interface FileRouteTypes {
     | '/ajustes'
     | '/auth'
     | '/banco'
+    | '/dashboard'
     | '/faturas'
     | '/lancar'
     | '/orcamento'
@@ -173,6 +184,7 @@ export interface FileRouteTypes {
     | '/ajustes'
     | '/auth'
     | '/banco'
+    | '/dashboard'
     | '/faturas'
     | '/lancar'
     | '/orcamento'
@@ -189,6 +201,7 @@ export interface RootRouteChildren {
   AjustesRoute: typeof AjustesRoute
   AuthRoute: typeof AuthRoute
   BancoRoute: typeof BancoRoute
+  DashboardRoute: typeof DashboardRoute
   FaturasRoute: typeof FaturasRoute
   LancarRoute: typeof LancarRoute
   OrcamentoRoute: typeof OrcamentoRoute
@@ -234,6 +247,13 @@ declare module '@tanstack/react-router' {
       path: '/banco'
       fullPath: '/banco'
       preLoaderRoute: typeof BancoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/dashboard': {
+      id: '/dashboard'
+      path: '/dashboard'
+      fullPath: '/dashboard'
+      preLoaderRoute: typeof DashboardRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/faturas': {
@@ -301,6 +321,7 @@ const rootRouteChildren: RootRouteChildren = {
   AjustesRoute: AjustesRoute,
   AuthRoute: AuthRoute,
   BancoRoute: BancoRoute,
+  DashboardRoute: DashboardRoute,
   FaturasRoute: FaturasRoute,
   LancarRoute: LancarRoute,
   OrcamentoRoute: OrcamentoRoute,

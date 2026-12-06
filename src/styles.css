@@ -262,6 +262,19 @@ h1 {
   grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
   gap: 23px;
 }
+/* Início simples: compra rápida + agente. Uma coluna no celular,
+   lado a lado no computador. */
+.home-simple {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 23px;
+  align-items: start;
+}
+@media (min-width: 800px) {
+  .home-simple {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
 .balance-card {
   background: var(--hero);
   color: var(--hero-text);
