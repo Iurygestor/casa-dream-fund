@@ -19,10 +19,12 @@ import {
   Gift,
   Wallet,
   Check,
+  Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { usePlan } from "./provider";
+import { AgentFab } from "./agent-fab";
 import {
   money,
   typeLabels,
@@ -36,6 +38,7 @@ import { describeError } from "@/lib/errors";
 const navigation = [
   { to: "/", label: "Início", icon: Home },
   { to: "/lancar", label: "Lançar", icon: Plus },
+  { to: "/agente", label: "Agente", icon: Sparkles },
   { to: "/faturas", label: "Faturas", icon: CreditCard },
   { to: "/reserva", label: "Reserva", icon: Landmark },
   { to: "/projecao", label: "Projeção", icon: ChartNoAxesCombined },
@@ -131,6 +134,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </Button>
         ))}
       </nav>
+      <AgentFab />
     </div>
   );
 }

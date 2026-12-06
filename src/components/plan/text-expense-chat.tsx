@@ -8,6 +8,7 @@ import {
   parseExpenseText,
   type ParsedExpense,
 } from "@/lib/text-expense";
+import { answerFinanceQuestion } from "@/lib/agent-chat";
 import { suggestQuickCategory } from "@/lib/quick-purchase";
 import { loadCategorizationRules } from "@/lib/categorization";
 
@@ -20,17 +21,18 @@ type QuickReplies =
   | null;
 
 /**
- * Registrar despesa por texto, como num chat — sem IA, só análise lógica
- * (src/lib/text-expense.ts). O usuário escreve a frase, o agente entende
- * valor, forma de pagamento e parcelas, pergunta o que faltar e só salva
- * depois da confirmação.
+ * Registrar despesa por texto e perguntar sobre as finanças, como num chat
+ * — sem IA, só análise lógica (src/lib/text-expense.ts e src/lib/agent-chat.ts).
+ * O usuário escreve a frase, o agente entende valor, forma de pagamento e
+ * parcelas, pergunta o que faltar e só salva depois da confirmação. Perguntas
+ * como "quanto gastei esse mês?" são respondidas com os números do plano.
  */
 export function TextExpenseChat() {
   const p = usePlan();
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       from: "agent",
-      text: "Me conta a despesa numa frase, tipo: “comprei 45 reais no cartão C6” ou “parcelei 900 em 3x no cartão”. Entendo por regras, sem IA — e só salvo depois que você confirmar.",
+      text: "Me conta a despesa numa frase, tipo: “comprei 45 reais no cartão C6” ou “parcelei 900 em 3x no cartão”. Também respondo como tá seu financeiro: “quanto gastei esse mês?” ou “quanto falta pagar?”. Entendo por regras, sem IA — e só salvo depois que você confirmar.",
     },
   ]);
   const [input, setInput] = useState("");
@@ -100,6 +102,18 @@ export function TextExpenseChat() {
     }
     push("user", trimmed);
     setInput("");
+    // Perguntas sobre as finanças primeiro; o resto tenta virar lançamento.
+    if (!pending) {
+      const answer = answerFinanceQuestion(trimmed, {
+        settings: p.settings,
+        transactions: p.transactions,
+        invoices: p.creditCardInvoices,
+      });
+      if (answer) {
+        push("agent", answer);
+        return;
+      }
+    }
     const combined = pending ? `${pending.text} ${trimmed}` : trimmed;
     const reparsed = parseExpenseText(combined, cards);
     // A resposta pode completar a frase anterior sem repetir o que já foi
@@ -203,8 +217,9 @@ export function TextExpenseChat() {
         Registrar por texto
       </h2>
       <p className="subtle-note">
-        Escreva como falaria no chat — valor, forma de pagamento e parcelas. Sem IA: só
-        análise das palavras, e nada é salvo sem você confirmar.
+        Escreva como falaria no chat — valor, forma de pagamento e parcelas — ou pergunte
+        como tá seu financeiro. Sem IA: só análise das palavras, e nada é salvo sem você
+        confirmar.
       </p>
       <div className="text-chat-messages">
         {messages.map((m, i) => (
