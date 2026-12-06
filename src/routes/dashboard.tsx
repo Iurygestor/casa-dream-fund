@@ -464,7 +464,7 @@ function Dashboard() {
               variant="ghost"
               size="icon"
               aria-label="Mês anterior"
-              onClick={() => navigate({ to: "/", search: { month: shiftMonth(month, -1) } })}
+              onClick={() => navigate({ to: "/dashboard", search: { month: shiftMonth(month, -1) } })}
             >
               <ChevronLeft size={17} />
             </Button>
@@ -473,7 +473,7 @@ function Dashboard() {
               variant="ghost"
               size="icon"
               aria-label="Próximo mês"
-              onClick={() => navigate({ to: "/", search: { month: shiftMonth(month, 1) } })}
+              onClick={() => navigate({ to: "/dashboard", search: { month: shiftMonth(month, 1) } })}
             >
               <ChevronRight size={17} />
             </Button>
