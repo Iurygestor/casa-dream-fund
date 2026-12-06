@@ -14,7 +14,7 @@ import {
 } from "recharts";
 import { Button } from "@/components/ui/button";
 import { usePlan } from "@/components/plan/provider";
-import { PageHeading, CloudNotice } from "@/components/plan/shared";
+import { PageHeading, CloudNotice, Disclosure } from "@/components/plan/shared";
 import {
   projection,
   parseDecimal,
@@ -493,7 +493,9 @@ function ProjectionView() {
           return <tr key={milestone.months}><td>{milestone.months} meses</td><td>{money(base)}</td><td>{money(milestone.estimate)}</td><td className={difference >= 0 ? "text-income" : "text-destructive"}>{difference > 0 ? "+" : difference < 0 ? "−" : ""}{money(Math.abs(difference))}</td></tr>;
         })}</tbody></table>
       </section>
-      <p className="subtle-note projection-method-note">Como calculamos: o rendimento da reserva usa capitalização diária pela taxa configurada. Nos meses passados, usamos lançamentos reais; nos futuros, priorizamos o orçamento cadastrado, somamos faturas em aberto sem duplicar a categoria Fatura e estimamos categorias recorrentes pela média dos últimos três meses (consideradas recorrentes quando aparecem em pelo menos dois). O patrimônio considera a reserva e o saldo financeiro acumulado fora dela; FGTS é mostrado separadamente nos KPIs e na meta da casa.</p>
+      <Disclosure title="Como calculamos">
+        <p className="subtle-note projection-method-note">O rendimento da reserva usa capitalização diária pela taxa configurada. Nos meses passados, usamos lançamentos reais; nos futuros, priorizamos o orçamento cadastrado, somamos faturas em aberto sem duplicar a categoria Fatura e estimamos categorias recorrentes pela média dos últimos três meses (consideradas recorrentes quando aparecem em pelo menos dois). O patrimônio considera a reserva e o saldo financeiro acumulado fora dela; FGTS é mostrado separadamente nos KPIs e na meta da casa.</p>
+      </Disclosure>
       <CloudNotice />
     </>
   );

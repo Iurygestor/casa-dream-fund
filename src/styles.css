@@ -253,8 +253,8 @@ h1 {
   text-transform: capitalize;
 }
 .month-selector button {
-  width: 33px;
-  height: 33px;
+  width: 40px;
+  height: 40px;
   border-radius: 8px;
 }
 .dashboard-grid {
@@ -1545,8 +1545,8 @@ h1 {
     font-size: 11px;
   }
   .month-selector button {
-    width: 26px;
-    height: 29px;
+    width: 40px;
+    height: 40px;
   }
   .page-heading.dashboard-heading {
     align-items: center;
@@ -1643,8 +1643,8 @@ h1 {
     font-size: 11px;
   }
   .transaction-row > button {
-    width: 25px;
-    height: 32px;
+    width: 40px;
+    height: 40px;
   }
   .transaction-icon {
     width: 32px;
@@ -1682,6 +1682,10 @@ h1 {
   .reserve-main {
     grid-template-columns: 1fr;
     gap: 23px;
+  }
+  /* No celular o resumo do orçamento sobe para antes do formulário. */
+  .form-layout .budget-summary {
+    order: -1;
   }
   .form-panel,
   .settings-panel {
@@ -2444,7 +2448,7 @@ h1 {
 }
 .bill-row-with-delete {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 42px;
+  grid-template-columns: minmax(0, 1fr) 48px;
   align-items: center;
   border-bottom: 1px solid var(--border);
 }
@@ -2453,8 +2457,8 @@ h1 {
   border-bottom: 0;
 }
 .bill-delete-button {
-  width: 34px;
-  height: 34px;
+  width: 40px;
+  height: 40px;
   color: var(--muted-foreground);
   border-radius: 9px;
 }
@@ -4442,8 +4446,8 @@ h1 {
   position: absolute;
   top: -6px;
   right: -6px;
-  width: 20px;
-  height: 20px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   border: 1px solid var(--border);
   background: var(--card);
@@ -4478,4 +4482,115 @@ h1 {
 }
 .category-suggestion button {
   flex: none;
+}
+
+/* Revelação progressiva: detalhe escondido atrás de um toque (componente
+   Disclosure em src/components/plan/shared.tsx). */
+.disclosure-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  list-style: none;
+  padding: 2px 0;
+}
+.disclosure-summary::-webkit-details-marker {
+  display: none;
+}
+.disclosure-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 15px;
+  font-weight: 600;
+  min-width: 0;
+}
+.disclosure-aside {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+.disclosure-chevron {
+  margin-left: auto;
+  flex: none;
+  color: var(--muted-foreground);
+  transition: transform 0.15s ease;
+}
+.disclosure-aside + .disclosure-chevron {
+  margin-left: 0;
+}
+details[open] > .disclosure-summary .disclosure-chevron {
+  transform: rotate(180deg);
+}
+.disclosure-body {
+  padding-top: 14px;
+}
+.disclosure-body > .subtle-note {
+  margin-bottom: 10px;
+}
+.disclosure-body > .subtle-note:last-child {
+  margin-bottom: 0;
+}
+
+/* Faixa-resumo do mês na home: gasto, recebido e contas a vencer, com
+   atalho para o dashboard. */
+.month-strip {
+  margin-top: 23px;
+}
+.month-strip-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: var(--shadow-card);
+  padding: 20px 22px;
+  color: var(--foreground);
+  text-decoration: none;
+}
+.month-strip-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+.month-strip-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.month-strip-stats > span {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.month-strip-stats small {
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.month-strip-stats strong {
+  font-size: 17px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.month-strip-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--primary);
+}
+@media (max-width: 600px) {
+  .month-strip-stats strong {
+    font-size: 15px;
+  }
 }

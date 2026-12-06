@@ -1,15 +1,18 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ChartNoAxesCombined, ArrowUpRight } from "lucide-react";
+import { useMemo } from "react";
+import { ArrowUpRight } from "lucide-react";
 import { usePlan } from "@/components/plan/provider";
 import { PageHeading, CloudNotice } from "@/components/plan/shared";
-import { monthSchema } from "@/lib/finance";
+import { isoDate, money, monthName, monthSchema, monthlyTotals } from "@/lib/finance";
+import { dailySummary } from "@/lib/agent";
 import { pageHead } from "@/lib/metadata";
 import { QuickPurchase } from "@/components/plan/quick-purchase";
 import { TextExpenseChat } from "@/components/plan/text-expense-chat";
 
 /**
- * Início simples: só o lançamento rápido e o agente. Todo o resto
- * (contas do mês, despesas, orçamento, reserva) vive no dashboard.
+ * Início simples: só o lançamento rápido e o agente, com uma faixa-resumo
+ * do mês (gasto, recebido, contas a vencer) que leva ao dashboard. Todo o
+ * resto (contas do mês, despesas, orçamento, reserva) vive no dashboard.
  * Uma coluna no celular, duas no computador.
  */
 export const Route = createFileRoute("/")({
@@ -27,6 +30,18 @@ export const Route = createFileRoute("/")({
 
 function Index() {
   const p = usePlan();
+  const month = isoDate().slice(0, 7);
+  const totals = useMemo(() => monthlyTotals(p.transactions, month), [p.transactions, month]);
+  const summary = useMemo(
+    () =>
+      dailySummary({
+        settings: p.settings,
+        transactions: p.transactions,
+        budgets: p.budgets,
+        invoices: p.creditCardInvoices,
+      }),
+    [p.settings, p.transactions, p.budgets, p.creditCardInvoices],
+  );
   return (
     <>
       <PageHeading
@@ -44,16 +59,26 @@ function Index() {
         <TextExpenseChat />
       </div>
 
-      <section className="quick-launch-actions" aria-label="Ver o dashboard">
-        <Link to="/dashboard" className="quick-launch-card">
-          <span className="quick-launch-icon">
-            <ChartNoAxesCombined size={19} />
+      <section className="month-strip" aria-label={`Resumo de ${monthName(month)}`}>
+        <Link to="/dashboard" className="month-strip-card">
+          <span className="month-strip-title">Este mês · {monthName(month)}</span>
+          <span className="month-strip-stats">
+            <span>
+              <small>Gasto no mês</small>
+              <strong>{money(totals.expenses)}</strong>
+            </span>
+            <span>
+              <small>Recebido no mês</small>
+              <strong>{money(totals.income)}</strong>
+            </span>
+            <span>
+              <small>Contas a vencer</small>
+              <strong>{summary.billsDue}</strong>
+            </span>
           </span>
-          <span>
-            <strong>Dashboard do mês</strong>
-            <small>Contas, despesas, orçamento e reserva</small>
+          <span className="month-strip-link">
+            Ver dashboard <ArrowUpRight size={15} />
           </span>
-          <ArrowUpRight size={17} className="quick-launch-arrow" />
         </Link>
       </section>
       <CloudNotice />

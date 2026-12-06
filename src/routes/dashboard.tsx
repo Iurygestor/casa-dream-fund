@@ -26,6 +26,7 @@ import {
   Empty,
   CloudNotice,
   Confirm,
+  Disclosure,
 } from "@/components/plan/shared";
 import {
   plannedDeposit,
@@ -528,92 +529,6 @@ function Dashboard() {
         </section>
       )}
 
-      <section className="panel settings-panel" aria-label="Resumo do dia">
-        <h2>
-          <Sparkles size={17} />
-          {summary.headline}
-        </h2>
-        <div className="reserve-details">
-          <div>
-            <span>Gasto hoje</span>
-            <strong>{money(summary.spentToday)}</strong>
-          </div>
-          <div>
-            <span>Gasto no mês</span>
-            <strong>{money(summary.spentMonth)}</strong>
-          </div>
-          <div>
-            <span>Aporte faltante</span>
-            <strong>{money(summary.depositMissing)}</strong>
-          </div>
-          <div>
-            <span>Contas a vencer</span>
-            <strong>{summary.billsDue}</strong>
-          </div>
-          <div>
-            <span>Meta prevista</span>
-            <strong>{summary.goalMonth ? monthName(summary.goalMonth) : "Sem previsão"}</strong>
-          </div>
-        </div>
-        <ul className="list-disc pl-5 text-sm">
-          {summary.highlights.map((highlight, i) => (
-            <li key={i}>{highlight}</li>
-          ))}
-        </ul>
-      </section>
-
-      <section>
-        <SectionHeading title="Recomendações" aside={<span>COM EXPLICAÇÃO</span>} />
-        {recommendations.length ? (
-          <div className="statement-list">
-            {recommendations.map((rec) => (
-              <div className="panel settings-panel" key={rec.id}>
-                <h3 className="font-semibold">{rec.title}</h3>
-                <p className="subtle-note">{rec.reason}</p>
-                <p className="subtle-note">
-                  <strong>Impacto:</strong> {rec.impact}
-                </p>
-                <div className="settings-action">
-                  {rec.action.kind === "open_route" ? (
-                    <Button size="sm" asChild>
-                      <Link to={rec.action.to}>
-                        {rec.action.label} <ArrowUpRight size={14} />
-                      </Link>
-                    </Button>
-                  ) : rec.action.kind === "categorize_pending" ? (
-                    <Button size="sm" asChild>
-                      <Link to="/banco">
-                        Revisar importações <ArrowUpRight size={14} />
-                      </Link>
-                    </Button>
-                  ) : (
-                    <Button size="sm" onClick={() => void apply(rec)}>
-                      <Check size={15} /> Aplicar
-                    </Button>
-                  )}
-                  <Button size="sm" variant="outline" onClick={() => dismiss(rec.id)}>
-                    <X size={15} /> Descartar
-                  </Button>
-                </div>
-                <p className="subtle-note">Ação reversível — nada é feito sem a sua aprovação.</p>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <Empty
-            title="Nenhuma recomendação agora"
-            description="Tudo em dia por aqui. Quando houver algo a sugerir — aporte faltando, gasto acima da média ou importação pendente — aparece nesta tela."
-            action={
-              <Button variant="outline" asChild>
-                <Link to="/projecao">
-                  Ver projeção <ArrowUpRight size={14} />
-                </Link>
-              </Button>
-            }
-          />
-        )}
-      </section>
-
       <div className="dashboard-grid dashboard-top month-highlight-grid">
         <section className="balance-card month-balance-card">
           <div className="balance-top">
@@ -1035,6 +950,110 @@ function Dashboard() {
           <Button variant="outline" asChild><Link to="/lancar"><Plus size={16} /> Novo lançamento</Link></Button>
         </div>
       </section>
+      <Disclosure
+        panel
+        ariaLabel="Resumo do dia"
+        title={
+          <>
+            <Sparkles size={17} />
+            {summary.headline}
+          </>
+        }
+        aside={<span>{money(summary.spentMonth)} gastos no mês</span>}
+        defaultOpen
+      >
+        <div className="reserve-details">
+          <div>
+            <span>Gasto hoje</span>
+            <strong>{money(summary.spentToday)}</strong>
+          </div>
+          <div>
+            <span>Gasto no mês</span>
+            <strong>{money(summary.spentMonth)}</strong>
+          </div>
+          <div>
+            <span>Aporte faltante</span>
+            <strong>{money(summary.depositMissing)}</strong>
+          </div>
+          <div>
+            <span>Contas a vencer</span>
+            <strong>{summary.billsDue}</strong>
+          </div>
+          <div>
+            <span>Meta prevista</span>
+            <strong>{summary.goalMonth ? monthName(summary.goalMonth) : "Sem previsão"}</strong>
+          </div>
+        </div>
+        <ul className="list-disc pl-5 text-sm">
+          {summary.highlights.map((highlight, i) => (
+            <li key={i}>{highlight}</li>
+          ))}
+        </ul>
+      </Disclosure>
+
+      <Disclosure
+        panel
+        ariaLabel="Recomendações"
+        title="Recomendações"
+        aside={
+          <span>
+            {recommendations.length
+              ? `${recommendations.length} ${recommendations.length === 1 ? "sugestão" : "sugestões"}`
+              : "Tudo em dia"}
+          </span>
+        }
+        defaultOpen={recommendations.length === 0}
+      >
+        {recommendations.length ? (
+          <div className="statement-list">
+            {recommendations.map((rec) => (
+              <div className="panel settings-panel" key={rec.id}>
+                <h3 className="font-semibold">{rec.title}</h3>
+                <p className="subtle-note">{rec.reason}</p>
+                <p className="subtle-note">
+                  <strong>Impacto:</strong> {rec.impact}
+                </p>
+                <div className="settings-action">
+                  {rec.action.kind === "open_route" ? (
+                    <Button size="sm" asChild>
+                      <Link to={rec.action.to}>
+                        {rec.action.label} <ArrowUpRight size={14} />
+                      </Link>
+                    </Button>
+                  ) : rec.action.kind === "categorize_pending" ? (
+                    <Button size="sm" asChild>
+                      <Link to="/banco">
+                        Revisar importações <ArrowUpRight size={14} />
+                      </Link>
+                    </Button>
+                  ) : (
+                    <Button size="sm" onClick={() => void apply(rec)}>
+                      <Check size={15} /> Aplicar
+                    </Button>
+                  )}
+                  <Button size="sm" variant="outline" onClick={() => dismiss(rec.id)}>
+                    <X size={15} /> Descartar
+                  </Button>
+                </div>
+                <p className="subtle-note">Ação reversível — nada é feito sem a sua aprovação.</p>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <Empty
+            title="Nenhuma recomendação agora"
+            description="Tudo em dia por aqui. Quando houver algo a sugerir — aporte faltando, gasto acima da média ou importação pendente — aparece nesta tela."
+            action={
+              <Button variant="outline" asChild>
+                <Link to="/projecao">
+                  Ver projeção <ArrowUpRight size={14} />
+                </Link>
+              </Button>
+            }
+          />
+        )}
+      </Disclosure>
+
       <Confirm
         open={depositConfirm !== null}
         onOpenChange={(open) => {

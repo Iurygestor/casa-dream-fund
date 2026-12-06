@@ -350,7 +350,9 @@ function BudgetForm({
             </Button>
           </form>
         </section>
-        <section>
+        {/* No celular o resumo sobe para antes do formulário: a sobra é o
+            número que orienta o preenchimento (só `order` no CSS). */}
+        <section className="budget-summary">
           <div className="panel budget-panel">
             <p className="budget-eyebrow">
               <span className="capitalize">{monthName(month)}</span>

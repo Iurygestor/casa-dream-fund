@@ -32,7 +32,7 @@ export function TextExpenseChat({ full = false }: { full?: boolean }) {
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       from: "agent",
-      text: "Me conta a despesa numa frase, tipo: “comprei 45 reais no cartão C6” ou “parcelei 900 em 3x no cartão”. Também respondo como tá seu financeiro: “quanto gastei esse mês?” ou “quanto falta pagar?”. Entendo por regras, sem IA — e só salvo depois que você confirmar.",
+      text: "Me conta a despesa numa frase — tipo “comprei 45 reais no cartão C6” ou “parcelei 900 em 3x no cartão”. Também respondo como tá seu financeiro. Só salvo depois que você confirmar.",
     },
   ]);
   const [input, setInput] = useState("");
@@ -221,8 +221,8 @@ export function TextExpenseChat({ full = false }: { full?: boolean }) {
       </h2>
       <p className="subtle-note">
         {full
-          ? "Escreva como falaria no chat — eu entendo a despesa, pergunto o que faltar e só salvo depois que você confirmar. Também respondo como tá seu financeiro."
-          : "Escreva como falaria no chat — valor, forma de pagamento e parcelas — ou pergunte como tá seu financeiro. Sem IA: só análise das palavras, e nada é salvo sem você confirmar."}
+          ? "Escreva como falaria no chat — eu entendo a despesa, pergunto o que faltar e só salvo depois que você confirmar."
+          : "Escreva como falaria no chat — valor, pagamento e parcelas — ou pergunte como tá seu financeiro. Nada é salvo sem você confirmar."}
       </p>
       <div className="text-chat-messages">
         {messages.map((m, i) => (

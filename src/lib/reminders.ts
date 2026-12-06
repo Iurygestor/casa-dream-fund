@@ -90,7 +90,8 @@ export function computeReminders(input: ReminderInput): Reminder[] {
             ? `Falta pagar ${pending[0]?.[0]} (${money(total)}).`
             : `${pending.length} contas pendentes somando ${money(total)}.`,
         severity: dayOfMonth >= 25 ? "urgent" : "warning",
-        action: { to: "/", label: "Ver contas do mês" },
+        // "Contas do mês" é seção do dashboard — antes o link caía na home.
+        action: { to: "/dashboard", label: "Ver contas do mês" },
       });
     }
   }
