@@ -262,6 +262,19 @@ h1 {
   grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
   gap: 23px;
 }
+/* Início simples: compra rápida + agente. Uma coluna no celular,
+   lado a lado no computador. */
+.home-simple {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 23px;
+  align-items: start;
+}
+@media (min-width: 800px) {
+  .home-simple {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
 .balance-card {
   background: var(--hero);
   color: var(--hero-text);
@@ -755,7 +768,7 @@ h1 {
   width: 100%;
   max-width: 700px;
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   align-items: stretch;
   background: var(--card);
   border: 1px solid var(--border);
@@ -4379,6 +4392,28 @@ h1 {
 .text-chat-input input {
   flex: 1;
 }
+/* Chat em tela cheia (/agente, estilo ChatGPT): a conversa ocupa a tela,
+   o campo de escrita fica fixo acima da barra inferior. */
+.text-chat-full {
+  display: flex;
+  flex-direction: column;
+}
+.text-chat-full .text-chat-messages {
+  flex: 1;
+  min-height: 40dvh;
+}
+.text-chat-full .text-chat-input {
+  position: sticky;
+  bottom: calc(108px + env(safe-area-inset-bottom));
+  z-index: 5;
+  background: var(--card);
+  padding: 10px 0 4px;
+}
+@media (max-width: 600px) {
+  .text-chat-full .text-chat-input {
+    bottom: calc(84px + env(safe-area-inset-bottom));
+  }
+}
 .agent-fab-wrap {
   position: fixed;
   z-index: 40;
@@ -4417,36 +4452,6 @@ h1 {
   place-items: center;
   cursor: pointer;
   padding: 0;
-}
-.agent-fab-panel {
-  position: fixed;
-  z-index: 60;
-  left: 12px;
-  right: 12px;
-  bottom: 96px;
-  max-width: 700px;
-  margin: 0 auto;
-  max-height: 70vh;
-  max-height: 70dvh;
-  overflow-y: auto;
-  border-radius: 16px;
-  box-shadow: var(--shadow-nav);
-}
-.agent-fab-panel-close {
-  position: sticky;
-  top: 12px;
-  float: right;
-  z-index: 1;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  border: 1px solid var(--border);
-  background: var(--card);
-  color: var(--muted-foreground);
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-  margin: 0 12px 0 0;
 }
 .category-suggestion {
   display: flex;
