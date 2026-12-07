@@ -166,6 +166,12 @@ export const transactionSchema = z
     status: z.enum(["receivable", "received"]).nullable().optional(),
     kind: z.enum(["bill_settlement"]).nullable().optional(),
     source: z.string().max(120).nullable().optional(),
+    // Colunas de pagamento (paymentInsertFields grava; o `select` do
+    // provider as busca). Opcionais e anuláveis: linhas antigas têm NULL e
+    // compras à vista não têm cartão nem parcelas.
+    payment_method: z.enum(["credit_card", "pix", "debito", "dinheiro"]).nullable().optional(),
+    credit_card_id: z.string().uuid().nullable().optional(),
+    installments_total: z.number().int().min(1).max(48).nullable().optional(),
   })
   .refine(
     (t) => (t.type === "despesa" ? t.category !== null : t.category === null),
@@ -211,6 +217,100 @@ export function paymentInsertFields(payment: TransactionPayment): {
     };
   }
   return { payment_method: payment.method };
+}
+
+/** Arredonda para centavos (evita 33.333333 ao dividir uma parcela). */
+export const roundCents = (v: number) => Math.round(v * 100) / 100;
+
+/** Último dia do mês (28–31). */
+export function daysInMonth(year: number, month: number) {
+  return new Date(year, month, 0).getDate();
+}
+
+/**
+ * Data de fechamento da fatura do mês: o dia de fechamento, limitado ao
+ * último dia do mês (fechamento dia 31 em fevereiro vira dia 28/29).
+ */
+export function closingDateFor(month: string, closingDay: number): string {
+  const year = Number(month.slice(0, 4));
+  const monthNumber = Number(month.slice(5, 7));
+  const day = Math.min(Math.max(1, closingDay), daysInMonth(year, monthNumber));
+  return `${year}-${String(monthNumber).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+/**
+ * Mês da fatura de uma compra no cartão (YYYY-MM).
+ * Compra até o dia de fechamento cai na fatura do mês; depois do fechamento,
+ * só na fatura do mês seguinte. Ex.: fecha dia 31, compra dia 06/12 →
+ * fatura de dezembro; compra dia 01/01 → fatura de janeiro.
+ */
+export function invoiceMonthFor(purchaseDate: string, closingDay: number): string {
+  const month = purchaseDate.slice(0, 7);
+  return purchaseDate <= closingDateFor(month, closingDay) ? month : shiftMonth(month, 1);
+}
+
+/**
+ * Vencimento da fatura do mês: o primeiro dia de vencimento depois do
+ * fechamento. Ex.: fecha dia 31 e vence dia 30 → vence dia 30 do mês
+ * seguinte; fecha dia 10 e vence dia 20 → vence dia 20 do mesmo mês.
+ * Dia 31 em mês curto vira o último dia do mês (comportamento usual do banco).
+ */
+export function invoiceDueDate(referenceMonth: string, closingDay: number, dueDay: number): string {
+  const target = dueDay > closingDay ? referenceMonth : shiftMonth(referenceMonth, 1);
+  const year = Number(target.slice(0, 4));
+  const monthNumber = Number(target.slice(5, 7));
+  const day = Math.min(Math.max(1, dueDay), daysInMonth(year, monthNumber));
+  return `${year}-${String(monthNumber).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+/**
+ * Melhor dia para comprar no cartão: o dia seguinte ao fechamento — a
+ * compra feita a partir dele só cai na fatura do mês seguinte, então é o
+ * dia que dá mais prazo até o pagamento. Devolve a data ISO (pode cair no
+ * mês seguinte quando o fechamento é 30/31).
+ */
+export function bestPurchaseDate(month: string, closingDay: number): string {
+  const closing = dateValue(closingDateFor(month, closingDay));
+  closing.setDate(closing.getDate() + 1);
+  return isoDate(closing);
+}
+
+export type CreditCardLike = { id: string; closing_day: number; due_day: number };
+
+/**
+ * Fatura do cartão no mês, calculada a partir das compras lançadas no app:
+ * cada compra entra na fatura do mês do fechamento (invoiceMonthFor) e cada
+ * parcela cai na fatura do seu mês. Devolve o total (arredondado) e o
+ * vencimento. Não depende da RPC nem da tabela de faturas: se a RPC não
+ * manteve o total da fatura registrada, a conta aparece mesmo assim.
+ */
+export function cardInvoiceForMonth(
+  transactions: Transaction[],
+  card: CreditCardLike,
+  month: string,
+): { total: number; dueDate: string } {
+  let total = 0;
+  for (const transaction of transactions) {
+    if (
+      transaction.type !== "despesa" ||
+      transaction.payment_method !== "credit_card" ||
+      transaction.credit_card_id !== card.id
+    ) {
+      continue;
+    }
+    const installments = isValidInstallments(transaction.installments_total)
+      ? transaction.installments_total
+      : 1;
+    const portion = transaction.amount / installments;
+    const firstMonth = invoiceMonthFor(transaction.date, card.closing_day);
+    for (let index = 0; index < installments; index++) {
+      if (shiftMonth(firstMonth, index) === month) total += portion;
+    }
+  }
+  return {
+    total: roundCents(total),
+    dueDate: invoiceDueDate(month, card.closing_day, card.due_day),
+  };
 }
 export const backupSchema = z.object({
   version: z.literal(1),

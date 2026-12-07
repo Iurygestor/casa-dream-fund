@@ -10,6 +10,11 @@ import {
   transactionSchema,
   paymentInsertFields,
   isValidInstallments,
+  closingDateFor,
+  invoiceMonthFor,
+  invoiceDueDate,
+  bestPurchaseDate,
+  cardInvoiceForMonth,
 } from "./finance";
 import type { Transaction } from "./finance";
 const s = {
@@ -164,5 +169,95 @@ describe("Formas de pagamento e parcelas", () => {
     expect(isValidInstallments(2.5)).toBe(false);
     expect(isValidInstallments("6")).toBe(false);
     expect(isValidInstallments(null)).toBe(false);
+  });
+});
+
+describe("Fatura do cartão: fechamento, vencimento e melhor dia", () => {
+  it("fechamento dia 31 em fevereiro vira o último dia do mês", () => {
+    expect(closingDateFor("2027-02", 31)).toBe("2027-02-28");
+    expect(closingDateFor("2026-12", 31)).toBe("2026-12-31");
+    expect(closingDateFor("2026-12", 10)).toBe("2026-12-10");
+  });
+
+  it("compra até o fechamento cai na fatura do mês; depois, na do mês seguinte", () => {
+    // Caso do usuário: fecha dia 31, compra dia 06/12 → fatura de dezembro.
+    expect(invoiceMonthFor("2026-12-06", 31)).toBe("2026-12");
+    // No próprio dia do fechamento ainda entra na fatura do mês.
+    expect(invoiceMonthFor("2026-12-31", 31)).toBe("2026-12");
+    // Um dia depois do fechamento já é fatura do mês seguinte.
+    expect(invoiceMonthFor("2027-01-01", 31)).toBe("2027-01");
+    expect(invoiceMonthFor("2026-12-11", 10)).toBe("2027-01");
+    expect(invoiceMonthFor("2026-12-10", 10)).toBe("2026-12");
+  });
+
+  it("vencimento é o primeiro dia de vencimento depois do fechamento", () => {
+    // Fecha 31 e vence 30 → vence dia 30 do mês seguinte.
+    expect(invoiceDueDate("2026-12", 31, 30)).toBe("2027-01-30");
+    // Fecha 10 e vence 20 → vence dia 20 do mesmo mês.
+    expect(invoiceDueDate("2026-12", 10, 20)).toBe("2026-12-20");
+    // Vence dia 31 em fevereiro vira o último dia do mês.
+    expect(invoiceDueDate("2027-01", 10, 31)).toBe("2027-01-31");
+    expect(invoiceDueDate("2027-02", 10, 31)).toBe("2027-02-28");
+  });
+
+  it("melhor dia para comprar é o dia seguinte ao fechamento", () => {
+    expect(bestPurchaseDate("2026-12", 31)).toBe("2027-01-01");
+    expect(bestPurchaseDate("2026-12", 10)).toBe("2026-12-11");
+    expect(bestPurchaseDate("2027-02", 28)).toBe("2027-03-01");
+  });
+
+  it("fatura do mês soma as compras do cartão com as parcelas no mês certo", () => {
+    const card = { id: "card-c6", closing_day: 31, due_day: 30 };
+    const purchase = (over: Partial<Transaction>): Transaction => ({
+      id: "00000000-0000-4000-8000-000000000001",
+      date: "2026-12-06",
+      type: "despesa",
+      amount: 300,
+      category: "Outros",
+      description: "Compra no cartão",
+      payment_method: "credit_card",
+      credit_card_id: "card-c6",
+      installments_total: 3,
+      ...over,
+    });
+    const transactions = [
+      purchase({}),
+      // À vista no mesmo cartão e mês: entra inteira em dezembro.
+      purchase({
+        id: "00000000-0000-4000-8000-000000000002",
+        date: "2026-12-20",
+        amount: 45,
+        installments_total: 1,
+      }),
+      // Compra depois do fechamento: primeira parcela só em janeiro.
+      purchase({
+        id: "00000000-0000-4000-8000-000000000003",
+        date: "2027-01-02",
+        amount: 120,
+        installments_total: 2,
+      }),
+      // Outro cartão, pix e recebimento não entram na fatura do C6.
+      purchase({
+        id: "00000000-0000-4000-8000-000000000004",
+        credit_card_id: "card-nubank",
+      }),
+      purchase({
+        id: "00000000-0000-4000-8000-000000000005",
+        payment_method: "pix",
+        credit_card_id: null,
+        installments_total: null,
+      }),
+    ];
+    // Dezembro: 100 (1ª de 300/3) + 45 à vista = 145; vence 30/01.
+    expect(cardInvoiceForMonth(transactions, card, "2026-12")).toEqual({
+      total: 145,
+      dueDate: "2027-01-30",
+    });
+    // Janeiro: 100 (2ª) + 60 (1ª de 120/2) = 160.
+    expect(cardInvoiceForMonth(transactions, card, "2027-01").total).toBe(160);
+    // Fevereiro: 100 (3ª) + 60 (2ª) = 160.
+    expect(cardInvoiceForMonth(transactions, card, "2027-02").total).toBe(160);
+    // Março: nada.
+    expect(cardInvoiceForMonth(transactions, card, "2027-03").total).toBe(0);
   });
 });

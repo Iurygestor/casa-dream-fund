@@ -19,6 +19,10 @@ import {
   transactionSchema,
   type TransactionType,
   RECEIVABLE_PREFIX,
+  invoiceMonthFor,
+  bestPurchaseDate,
+  monthName,
+  dateValue,
 } from "@/lib/finance";
 import { pageHead } from "@/lib/metadata";
 import { suggestCategory, loadCategorizationRules } from "@/lib/categorization";
@@ -241,6 +245,19 @@ function LaunchForm({ initialType, initialReceivable }: { initialType: Transacti
                     </label>
                     <p className="subtle-note">
                       O sistema distribuirá o valor nas faturas mensais do cartão automaticamente.
+                      {(() => {
+                        const selectedCard = p.creditCards.find(
+                          (card) => card.id === selectedCardId,
+                        );
+                        if (!selectedCard) return null;
+                        const bestDay = dateValue(
+                          bestPurchaseDate(date.slice(0, 7), selectedCard.closing_day),
+                        ).toLocaleDateString("pt-BR", { day: "numeric", month: "short" });
+                        const invoiceMonth = monthName(
+                          invoiceMonthFor(date, selectedCard.closing_day),
+                        );
+                        return ` Cai na fatura de ${invoiceMonth} · Melhor dia para comprar: ${bestDay}.`;
+                      })()}
                     </p>
                   </>
                 )}
