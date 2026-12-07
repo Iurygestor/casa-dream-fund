@@ -192,9 +192,11 @@ export function PlanProvider({ children }: { children: ReactNode }) {
       }));
       const transactions: Transaction[] = [];
       for (let offset = 0; ; offset += 1000) {
-        const result = await supabase
+        const result = await liveClient(supabase)
           .from("transactions")
-          .select("id,date,type,amount,category,description")
+          .select(
+            "id,date,type,amount,category,description,payment_method,credit_card_id,installments_total",
+          )
           .eq("user_id", user.id)
           .order("date", { ascending: false })
           .order("created_at", { ascending: false })

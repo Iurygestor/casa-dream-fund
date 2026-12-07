@@ -7,7 +7,14 @@ import { usePlan, type CreditCard as CreditCardData, type CreditCardInvoice } fr
 import { supabase } from "@/integrations/supabase/client";
 import { liveClient } from "@/integrations/supabase/live-tables";
 import { PageHeading, Empty, CloudNotice, Confirm, SectionHeading } from "@/components/plan/shared";
-import { money, monthName, dateValue, parseDecimal } from "@/lib/finance";
+import {
+  money,
+  monthName,
+  dateValue,
+  parseDecimal,
+  bestPurchaseDate,
+  isoDate,
+} from "@/lib/finance";
 import { describeError } from "@/lib/errors";
 import { pageHead } from "@/lib/metadata";
 import { toast } from "sonner";
@@ -268,6 +275,15 @@ function InvoicesPage() {
                     <span>Fecha dia <b>{card.closing_day}</b></span>
                     <span>Vence dia <b>{card.due_day}</b></span>
                   </div>
+                  <p className="subtle-note">
+                    Melhor dia para comprar:{" "}
+                    <b>
+                      {dateValue(
+                        bestPurchaseDate(isoDate().slice(0, 7), card.closing_day),
+                      ).toLocaleDateString("pt-BR", { day: "numeric", month: "short" })}
+                    </b>{" "}
+                    — a partir dele, a compra só cai na fatura do mês seguinte.
+                  </p>
                 </article>
               );
             })}
