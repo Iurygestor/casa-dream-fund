@@ -3,6 +3,19 @@
 @import "tw-animate-css";
 @source "../src";
 @custom-variant dark (&:is(.dark *));
+
+/* Esconde o selo "Edit with Lovable" no canto inferior direito em todas as
+   larguras de tela. O selo nao esta no codigo do app: o Lovable injeta ele na
+   pagina publicada. O jeito oficial de tirar e o plano Pro (Project settings
+   -> Publishing -> Hide Lovable badge); esta regra so esconde o elemento no
+   navegador. (Antes ela estava dentro de @media (max-width: 600px) e so
+   valia no celular.) */
+#lovable-badge,
+.lovable-badge,
+[data-lovable-badge],
+a[href*="lovable.dev"] {
+  display: none !important;
+}
 @theme inline {
   --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --radius-sm: calc(var(--radius) - 4px);
@@ -1902,12 +1915,6 @@ h1 {
   }
   .recharts-cartesian-axis-tick-value {
     white-space: nowrap;
-  }
-  #lovable-badge,
-  .lovable-badge,
-  [data-lovable-badge],
-  a[href*="lovable.dev"] {
-    display: none !important;
   }
 }
 
