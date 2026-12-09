@@ -16,6 +16,12 @@ import {
   bestPurchaseDate,
   cardInvoiceForMonth,
   cardInvoiceTransactions,
+  splitExpense,
+  sharedReceivableDate,
+  sharedReceivableDescription,
+  findLinkedReceivables,
+  receivableDetails,
+  normalizeTransaction,
 } from "./finance";
 import type { Transaction } from "./finance";
 const s = {
@@ -360,5 +366,56 @@ describe("Fatura do cartão: fechamento, vencimento e melhor dia", () => {
     // A parcelada sai por inteiro: janeiro e fevereiro também zeram.
     expect(cardInvoiceForMonth(remaining, card, "2027-01").total).toBe(0);
     expect(cardInvoiceForMonth(remaining, card, "2027-02").total).toBe(0);
+  });
+});
+
+describe("Despesa compartilhada", () => {
+  it("divide 50/50 e deixa o resto com o usuário", () => {
+    expect(splitExpense(100)).toEqual({ mine: 50, other: 50 });
+    expect(splitExpense(99.99)).toEqual({ mine: 49.99, other: 50 });
+  });
+
+  it("o a receber de Pix vai para o mês atual e o de cartão para o vencimento", () => {
+    const c6 = { id: "card-c6", name: "Cartão c6 crédito", closing_day: 31, due_day: 11 };
+    expect(sharedReceivableDate("2026-12-09", { method: "pix" }, c6)).toBe("2026-12-09");
+    expect(sharedReceivableDate("2026-12-09", undefined, c6)).toBe("2026-12-09");
+    expect(
+      sharedReceivableDate(
+        "2026-12-09",
+        { method: "credit_card", cardId: "card-c6", installments: 1 },
+        c6,
+      ),
+    ).toBe("2027-01-11");
+  });
+
+  it("vincula o a receber à despesa e o encontra para a exclusão em cascata", () => {
+    const expenseId = "11111111-1111-4111-8111-111111111111";
+    const expense: Transaction = {
+      id: expenseId,
+      date: "2026-12-09",
+      type: "despesa",
+      amount: 50,
+      category: "Outros",
+      description: "Mercado",
+    };
+    const receivable: Transaction = {
+      id: "22222222-2222-4222-8222-222222222222",
+      date: "2026-12-09",
+      type: "recebimento",
+      amount: 50,
+      category: null,
+      description: sharedReceivableDescription("Mari", "Mercado", expenseId),
+    };
+    expect(receivable.description).toBe(
+      "[A RECEBER] Fonte: Mari | Mercado [despesa:11111111-1111-4111-8111-111111111111]",
+    );
+    expect(receivableDetails(receivable.description).linkedExpenseId).toBe(expenseId);
+    expect(receivableDetails(receivable.description).description).toBe("Mercado");
+    expect(normalizeTransaction(receivable).linkedExpenseId).toBe(expenseId);
+    expect(normalizeTransaction(receivable).cleanDescription).toBe("Mercado");
+    expect(findLinkedReceivables([expense, receivable], expenseId)).toEqual([receivable]);
+    expect(
+      findLinkedReceivables([expense, receivable], "33333333-3333-4333-8333-333333333333"),
+    ).toEqual([]);
   });
 });

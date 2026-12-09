@@ -47,6 +47,9 @@ import {
   parseDecimal,
   cardInvoiceForMonth,
   cardInvoiceTransactions,
+  invoiceMonthFor,
+  findLinkedReceivables,
+  type Transaction,
 } from "@/lib/finance";
 import { pageHead } from "@/lib/metadata";
 import { toast } from "sonner";
@@ -932,9 +935,33 @@ function Dashboard() {
             const cardNote = deletingBill.cardId
               ? " As compras no cartão que compõem esta fatura neste mês serão excluídas junto — uma compra parcelada sai por inteiro, com todas as parcelas."
               : "";
+            // Despesa compartilhada: avisa que os a receber vinculados a
+            // esta despesa saem junto (a exclusão em cascata é no provider).
+            const linkedReceivables = (() => {
+              const linked: Transaction[] = [];
+              if (deletingBill.cardId) {
+                const card = p.creditCards.find((item) => item.id === deletingBill.cardId);
+                if (card && deletingBill.dueDate) {
+                  const referenceMonth = invoiceMonthFor(deletingBill.dueDate, card.closing_day);
+                  for (const purchase of cardInvoiceTransactions(p.transactions, card, referenceMonth)) {
+                    linked.push(...findLinkedReceivables(p.transactions, purchase.id));
+                  }
+                }
+              } else {
+                for (const expense of p.transactions) {
+                  if (expense.type === "despesa" && expense.category === deletingBill.category && expense.date.slice(0, 7) === month) {
+                    linked.push(...findLinkedReceivables(p.transactions, expense.id));
+                  }
+                }
+              }
+              return linked;
+            })();
+            const linkedNote = linkedReceivables.length > 0
+              ? ` Também serão excluídos os a receber vinculados a esta despesa (${money(linkedReceivables.reduce((sum, t) => sum + t.amount, 0))}).`
+              : "";
             return isPlanned
-              ? `A categoria “${displayName}” será removida do orçamento de ${monthName(month)}.${paidNote} Esta ação não pode ser desfeita.`
-              : `A fatura “${displayName}” de ${monthName(month)} será excluída.${cardNote}${paidNote} Esta ação não pode ser desfeita.`;
+              ? `A categoria “${displayName}” será removida do orçamento de ${monthName(month)}.${paidNote}${linkedNote} Esta ação não pode ser desfeita.`
+              : `A fatura “${displayName}” de ${monthName(month)} será excluída.${cardNote}${paidNote}${linkedNote} Esta ação não pode ser desfeita.`;
           })()}
           label="Excluir despesa"
           onConfirm={async () => {

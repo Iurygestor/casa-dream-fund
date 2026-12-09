@@ -110,3 +110,29 @@ describe("describeParsedExpense", () => {
     expect(describeParsedExpense(pix, CARDS)).toBe("R$\u00A0120,00 · Pix");
   });
 });
+
+describe("despesa dividida", () => {
+  it("extrai 'dividido com <nome>' e não pergunta parcelas", () => {
+    const parsed = parseExpenseText("mercado 100 dividido com mari no pix", CARDS);
+    expect(parsed.amount).toBe(100);
+    expect(parsed.shareWith).toBe("Mari");
+    expect(parsed.needsInstallments).toBe(false);
+    expect(parsed.description).toBe("mercado 100 no pix");
+    expect(describeParsedExpense(parsed, CARDS)).toBe("R$\u00A0100,00 · Pix · dividido com Mari");
+  });
+
+  it("divide também no cartão", () => {
+    const parsed = parseExpenseText("comprei 200 no cartão c6 dividido com a mãe", CARDS);
+    expect(parsed.amount).toBe(200);
+    expect(parsed.shareWith).toBe("Mãe");
+    expect(parsed.payment).toEqual({ method: "credit_card", cardId: "card-c6", installments: 1 });
+    expect(parsed.needsInstallments).toBe(false);
+  });
+
+  it("continua perguntando parcelas quando é parcelamento de verdade", () => {
+    const parsed = parseExpenseText("comprei geladeira dividido em 3x no cartão c6", CARDS);
+    expect(parsed.shareWith).toBeUndefined();
+    expect(parsed.installments).toBe(3);
+    expect(parsed.needsInstallments).toBe(false);
+  });
+});

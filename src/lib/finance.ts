@@ -20,14 +20,25 @@ export const types = ["despesa", "recebimento", "bonus", "aporte", "retirada"] a
 export type TransactionType = (typeof types)[number];
 export const RECEIVABLE_PREFIX = "[A RECEBER] ";
 export const BILL_SETTLEMENT_PREFIX = "Baixa de conta: ";
+/**
+ * Marcador no fim da descrição do a receber que vincula à despesa
+ * original (despesa compartilhada): `" [despesa:<uuid>]"`. É removido
+ * antes de exibir — só serve para a exclusão em cascata.
+ */
+const SHARED_EXPENSE_MARKER = /\s\[despesa:([0-9a-fA-F-]{36})\]\s*$/;
+
 export function receivableDetails(raw: string) {
-  const value = raw.startsWith(RECEIVABLE_PREFIX) ? raw.slice(RECEIVABLE_PREFIX.length).trim() : raw.trim();
-  if (!value.startsWith("Fonte: ")) return { source: "Fonte não informada", description: value || "Valor a receber" };
+  const marker = raw.match(SHARED_EXPENSE_MARKER);
+  const linkedExpenseId = marker?.[1] ?? null;
+  const withoutMarker = marker ? raw.slice(0, marker.index).trimEnd() : raw;
+  const value = withoutMarker.startsWith(RECEIVABLE_PREFIX) ? withoutMarker.slice(RECEIVABLE_PREFIX.length).trim() : withoutMarker.trim();
+  if (!value.startsWith("Fonte: ")) return { source: "Fonte não informada", description: value || "Valor a receber", linkedExpenseId };
   const separator = value.indexOf(" | ");
-  if (separator < 0) return { source: value.slice(7).trim() || "Fonte não informada", description: "Valor a receber" };
+  if (separator < 0) return { source: value.slice(7).trim() || "Fonte não informada", description: "Valor a receber", linkedExpenseId };
   return {
     source: value.slice(7, separator).trim() || "Fonte não informada",
     description: value.slice(separator + 3).trim() || "Valor a receber",
+    linkedExpenseId,
   };
 }
 
@@ -66,6 +77,8 @@ export type NormalizedTransaction = Transaction & {
   source: string | null;
   /** Descrição sem o prefixo `"[A RECEBER] Fonte: X | "` (quando houver). */
   cleanDescription: string;
+  /** Id da despesa original quando o a receber veio de uma despesa compartilhada. */
+  linkedExpenseId: string | null;
 };
 
 /**
@@ -81,11 +94,12 @@ export function normalizeTransaction(t: Transaction): NormalizedTransaction {
   const status = t.status ?? legacy.status;
   const kind = t.kind ?? legacy.kind;
   const source = t.source ?? legacy.source;
-  const cleanDescription =
+  const details =
     status === "receivable" && t.description.startsWith(RECEIVABLE_PREFIX)
-      ? receivableDetails(t.description).description
-      : t.description;
-  return { ...t, status, kind, source, cleanDescription };
+      ? receivableDetails(t.description)
+      : null;
+  const cleanDescription = details ? details.description : t.description;
+  return { ...t, status, kind, source, cleanDescription, linkedExpenseId: details?.linkedExpenseId ?? null };
 }
 
 /** Verdadeiro quando a transação é uma conta a receber pendente. */
@@ -337,6 +351,51 @@ export function cardInvoiceForMonth(
     dueDate: invoiceDueDate(month, card.closing_day, card.due_day),
   };
 }
+
+/**
+ * Divide uma despesa igualmente entre o usuário e outra pessoa.
+ * A parte da outra pessoa é arredondada para centavos e o resto fica com
+ * o usuário: 100,00 → 50,00/50,00; 99,99 → 49,99 (usuário) / 50,00.
+ */
+export function splitExpense(total: number): { mine: number; other: number } {
+  const other = roundCents(total / 2);
+  return { mine: roundCents(total - other), other };
+}
+
+/** Descrição do a receber de uma despesa compartilhada, com o vínculo. */
+export function sharedReceivableDescription(source: string, description: string, expenseId: string): string {
+  const prefix = `${RECEIVABLE_PREFIX}Fonte: ${source} | `;
+  const marker = ` [despesa:${expenseId}]`;
+  // A descrição da despesa pode ter até 500 caracteres: corta o excesso
+  // para o a receber continuar cabendo no mesmo limite.
+  const maxDescription = Math.max(0, 500 - prefix.length - marker.length);
+  return prefix + description.slice(0, maxDescription) + marker;
+}
+
+/**
+ * Data do a receber de uma despesa compartilhada: à vista (Pix, débito,
+ * dinheiro) cai no mês atual, na data da despesa; no cartão, segue a
+ * regra do cartão — vence junto com a fatura (mês do vencimento).
+ */
+export function sharedReceivableDate(
+  expenseDate: string,
+  payment: TransactionPayment | undefined,
+  card: CreditCardLike | undefined,
+): string {
+  if (payment?.method === "credit_card" && card) {
+    const referenceMonth = invoiceMonthFor(expenseDate, card.closing_day);
+    return invoiceDueDate(referenceMonth, card.closing_day, card.due_day);
+  }
+  return expenseDate;
+}
+
+/** Contas a receber vinculadas a uma despesa (despesa compartilhada). */
+export function findLinkedReceivables(transactions: Transaction[], expenseId: string): Transaction[] {
+  return transactions.filter(
+    (t) => isReceivable(t) && normalizeTransaction(t).linkedExpenseId === expenseId,
+  );
+}
+
 export const backupSchema = z.object({
   version: z.literal(1),
   settings: settingsSchema,

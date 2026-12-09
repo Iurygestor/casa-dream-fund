@@ -175,17 +175,30 @@ export function TextExpenseChat({ full = false }: { full?: boolean }) {
     const parsed = pending.parsed;
     if (parsed.amount === null) return;
     setBusy(true);
-    const saved = await p.add(
-      {
-        date: isoDate(),
-        type: parsed.type,
-        amount: parsed.amount,
-        category: parsed.type === "despesa" ? category : null,
-        description: parsed.description,
-      },
-      false,
-      parsed.type === "despesa" ? (parsed.payment ?? undefined) : undefined,
-    );
+    const saved =
+      parsed.type === "despesa" && parsed.shareWith
+        ? await p.addSharedExpense(
+            {
+              date: isoDate(),
+              type: parsed.type,
+              amount: parsed.amount,
+              category,
+              description: parsed.description,
+            },
+            parsed.payment ?? undefined,
+            parsed.shareWith,
+          )
+        : await p.add(
+            {
+              date: isoDate(),
+              type: parsed.type,
+              amount: parsed.amount,
+              category: parsed.type === "despesa" ? category : null,
+              description: parsed.description,
+            },
+            false,
+            parsed.type === "despesa" ? (parsed.payment ?? undefined) : undefined,
+          );
     setBusy(false);
     if (!saved) {
       push("agent", "Não consegui salvar — tenta de novo?");

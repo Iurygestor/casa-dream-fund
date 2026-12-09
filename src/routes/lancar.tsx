@@ -24,6 +24,8 @@ import {
   bestPurchaseDate,
   monthName,
   dateValue,
+  money,
+  splitExpense,
 } from "@/lib/finance";
 import { pageHead } from "@/lib/metadata";
 import { suggestCategory, loadCategorizationRules } from "@/lib/categorization";
@@ -62,6 +64,7 @@ function LaunchForm({ initialType, initialReceivable }: { initialType: Transacti
     [creditCardId, setCreditCardId] = useState(p.creditCards[0]?.id ?? ""),
     [installments, setInstallments] = useState("1"),
     [depositBonus, setDepositBonus] = useState(false),
+    [shareWith, setShareWith] = useState(""),
     [busy, setBusy] = useState(false);
   const selectedCardId = creditCardId || p.creditCards[0]?.id || "";
   const categorySuggestion = useMemo(() => {
@@ -69,6 +72,12 @@ function LaunchForm({ initialType, initialReceivable }: { initialType: Transacti
     const result = suggestCategory(description, loadCategorizationRules(p.user.id), p.transactions);
     return result.category && result.category !== category ? result : null;
   }, [type, description, category, p.user, p.transactions]);
+  const sharePreview = useMemo(() => {
+    if (type !== "despesa" || isReceivable || !shareWith.trim()) return null;
+    const total = parseDecimal(amount);
+    if (!Number.isFinite(total) || total <= 0) return null;
+    return splitExpense(total);
+  }, [type, isReceivable, shareWith, amount]);
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     const result = transactionSchema.safeParse({
@@ -110,7 +119,10 @@ function LaunchForm({ initialType, initialReceivable }: { initialType: Transacti
       }
     }
     setBusy(true);
-    const saved = await p.add(result.data, depositBonus, payment);
+    const shared = type === "despesa" && !isReceivable && shareWith.trim().length > 0;
+    const saved = shared
+      ? await p.addSharedExpense(result.data, payment, shareWith.trim())
+      : await p.add(result.data, depositBonus, payment);
     setBusy(false);
     if (saved) await navigate({ to: "/", search: { month: date.slice(0, 7) } });
   }
@@ -135,7 +147,7 @@ function LaunchForm({ initialType, initialReceivable }: { initialType: Transacti
                       type="button"
                       aria-pressed={type === t && !isReceivable}
                       variant={type === t && !isReceivable ? "default" : "outline"}
-                      onClick={() => { setType(t); setIsReceivable(false); }}
+                      onClick={() => { setType(t); setIsReceivable(false); setShareWith(""); }}
                     >
                       <Icon />
                       {typeLabels[t]}
@@ -146,7 +158,7 @@ function LaunchForm({ initialType, initialReceivable }: { initialType: Transacti
                   type="button"
                   aria-pressed={isReceivable}
                   variant={isReceivable ? "default" : "outline"}
-                  onClick={() => { setType("recebimento"); setIsReceivable(true); }}
+                  onClick={() => { setType("recebimento"); setIsReceivable(true); setShareWith(""); }}
                 >
                   <Clock />
                   A receber
@@ -266,6 +278,25 @@ function LaunchForm({ initialType, initialReceivable }: { initialType: Transacti
                   </>
                 )}
               </div>
+            )}
+            {type === "despesa" && !isReceivable && (
+              <>
+                <label>
+                  Dividir com <span className="text-muted-foreground font-normal">opcional</span>
+                  <input
+                    value={shareWith}
+                    onChange={(e) => setShareWith(e.target.value)}
+                    maxLength={120}
+                    placeholder="Ex.: Mari"
+                  />
+                </label>
+                {sharePreview && (
+                  <p className="subtle-note" role="status">
+                    Divisão meio a meio: você {money(sharePreview.mine)} · {shareWith.trim()} {money(sharePreview.other)} (a receber
+                    {paymentMethod === "credit_card" ? " no mês do vencimento da fatura" : " neste mês"}).
+                  </p>
+                )}
+              </>
             )}
             <label>
               Descrição <span className="text-muted-foreground font-normal">opcional</span>
