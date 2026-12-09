@@ -18,6 +18,7 @@ import {
   parseDecimal,
   transactionSchema,
   type TransactionType,
+  type TransactionPayment,
   RECEIVABLE_PREFIX,
   invoiceMonthFor,
   bestPurchaseDate,
@@ -97,16 +98,19 @@ function LaunchForm({ initialType, initialReceivable }: { initialType: Transacti
       toast.error("Informe entre 1 e 48 parcelas.");
       return;
     }
+    // Pagamento montado com `if` para o TS estreitar `paymentMethod`:
+    // no ternário anterior ele continuava podendo ser "credit_card" no
+    // ramo de Pix/débito/dinheiro, e o `tsc` rejeitava o objeto.
+    let payment: TransactionPayment | undefined;
+    if (type === "despesa") {
+      if (paymentMethod === "credit_card") {
+        payment = { method: "credit_card", cardId: selectedCardId, installments: installmentCount };
+      } else if (paymentMethod !== "none") {
+        payment = { method: paymentMethod };
+      }
+    }
     setBusy(true);
-    const saved = await p.add(
-      result.data,
-      depositBonus,
-      type === "despesa" && paymentMethod === "credit_card"
-        ? { method: "credit_card", cardId: selectedCardId, installments: installmentCount }
-        : type === "despesa" && paymentMethod !== "none"
-          ? { method: paymentMethod }
-          : undefined,
-    );
+    const saved = await p.add(result.data, depositBonus, payment);
     setBusy(false);
     if (saved) await navigate({ to: "/", search: { month: date.slice(0, 7) } });
   }

@@ -80,6 +80,23 @@ export type CreditCardInvoiceInsert = Omit<CreditCardInvoiceRow, "id" | "created
 export type CreditCardInvoiceUpdate = Partial<Omit<CreditCardInvoiceInsert, "id" | "user_id">>;
 
 /**
+ * Parcelas de uma fatura (`credit_card_installments`, criada pela RPC
+ * `generate_credit_card_installments`). Só as colunas que o código toca
+ * estão tipadas aqui: `provider.tsx` apaga as parcelas de uma fatura
+ * filtrando por `invoice_id`. Demais colunas não foram verificadas no
+ * código — não inventar (ver o cabeçalho deste arquivo).
+ */
+export type CreditCardInstallmentRow = {
+  id: string;
+  invoice_id: string;
+};
+export type CreditCardInstallmentInsert = {
+  id?: string;
+  invoice_id: string;
+};
+export type CreditCardInstallmentUpdate = Partial<CreditCardInstallmentInsert>;
+
+/**
  * Campos de pagamento que o código escreve em `transactions` (em
  * `provider.tsx`, função `add()`), mas que não existem no `types.ts` gerado.
  * São `null` quando a transação não foi paga com cartão.
@@ -130,6 +147,12 @@ type LiveTables = Database["public"]["Tables"] & {
     Row: CreditCardInvoiceRow;
     Insert: CreditCardInvoiceInsert;
     Update: CreditCardInvoiceUpdate;
+    Relationships: [];
+  };
+  credit_card_installments: {
+    Row: CreditCardInstallmentRow;
+    Insert: CreditCardInstallmentInsert;
+    Update: CreditCardInstallmentUpdate;
     Relationships: [];
   };
   transactions: {

@@ -186,7 +186,7 @@ function ProjectionView() {
       const plannedCard = plannedExpenses.find(([category]) => category.toLowerCase().includes("fatura"))?.[1] ?? 0;
       const expenses = budget
         ? sum(plannedExpenses.map(([, value]) => value)) + Math.max(0, outstanding - plannedCard)
-        : sum(forecastRows.recurringExpenses.values()) + outstanding;
+        : sum([...forecastRows.recurringExpenses.values()]) + outstanding;
       const income = budget?.planned_income ?? forecastRows.averageIncome;
       const deposit = month >= p.settings.deposit_start ? simulatedDeposit : 0;
       unreservedSurplus += income - expenses - deposit;

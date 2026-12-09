@@ -494,7 +494,7 @@ function Dashboard() {
   return (
     <>
       <PageHeading
-        eyebrow={p.displayName ? `BEM-VINDO, ${p.displayName.trim().split(" ")[0].toUpperCase()}` : "BEM-VINDO AO GRANA"}
+        eyebrow={p.displayName ? `BEM-VINDO, ${(p.displayName.trim().split(" ")[0] ?? "").toUpperCase()}` : "BEM-VINDO AO GRANA"}
         title="Seu mês em perspectiva"
         description="Cada escolha de hoje aproxima você dos seus objetivos. Continue no seu ritmo!"
         action={

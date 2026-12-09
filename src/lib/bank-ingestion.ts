@@ -35,7 +35,9 @@ export type ImportedTransaction = {
   suggested_category: (typeof categories)[number] | null;
   status: ImportedStatus;
   /** Verdadeiro só para a transação de exemplo criada pelo botão de simulação. */
-  simulated?: boolean;
+  // `| undefined` explícito: o projeto usa `exactOptionalPropertyTypes`, e
+  // `confirmImported` espalha a linha original no objeto devolvido.
+  simulated?: boolean | undefined;
 };
 
 export const importedTransactionSchema = z.object({

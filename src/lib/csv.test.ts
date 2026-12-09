@@ -12,12 +12,13 @@ describe("Plano Casa CSV", () => {
     }], [{
       month: "2027-01", planned_income: 4000,
       planned_expenses: { Aluguel: 840, Alimentação: 500 },
+      planned_income_sources: {},
     }]);
     const result = parseCsvImport(csv);
     expect(result.errors).toEqual([]);
     expect(result.settings).toEqual(settings);
     expect(result.transactions).toHaveLength(1);
-    expect(result.transactions[0].amount).toBe(850);
+    expect(result.transactions[0]!.amount).toBe(850);
     expect(result.budgets).toEqual([{
       month: "2027-01", planned_income: 4000,
       planned_expenses: { Aluguel: 840, Alimentação: 500 },
@@ -30,7 +31,7 @@ describe("Plano Casa CSV", () => {
     const invalid = csv + "\r\nLANCAMENTO;;;;;;;;2026-99-99;despesa;10;Aluguel;Inválido";
     const result = parseCsvImport(invalid);
     expect(result.errors).toHaveLength(1);
-    expect(result.errors[0].line).toBe(3);
+    expect(result.errors[0]!.line).toBe(3);
   });
 
   it("rejects files with an incompatible header", () => {
