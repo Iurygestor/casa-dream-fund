@@ -36,6 +36,7 @@ import {
   sharedReceivableDate,
   sharedReceivableDescription,
   splitExpense,
+  splitExpenseAmong,
 } from "./finance";
 const s = {
   initial_balance: 9808.96,
@@ -168,6 +169,12 @@ describe("Despesa compartilhada", () => {
   it("divide 50/50 e deixa o resto com o usuário", () => {
     expect(splitExpense(100)).toEqual({ mine: 50, other: 50 });
     expect(splitExpense(99.99)).toEqual({ mine: 49.99, other: 50 });
+  });
+  it("divide igualmente entre qualquer quantidade de participantes e fecha os centavos", () => {
+    expect(splitExpenseAmong(600, 4)).toEqual([150, 150, 150, 150]);
+    expect(splitExpenseAmong(100, 3)).toEqual([33.34, 33.33, 33.33]);
+    expect(splitExpenseAmong(10, 6)).toEqual([1.67, 1.67, 1.67, 1.67, 1.66, 1.66]);
+    expect(splitExpenseAmong(10, 6).reduce((sum, value) => sum + value, 0)).toBe(10);
   });
 
   it("o a receber de Pix vai para o mês atual e o de cartão para o vencimento", () => {
