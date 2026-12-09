@@ -891,9 +891,20 @@ export function projection(s: Settings, rows: Transaction[], simulated: number, 
  * A parte da outra pessoa é arredondada para centavos e o resto fica com
  * o usuário: 100,00 → 50,00/50,00; 99,99 → 49,99 (usuário) / 50,00.
  */
+/** Divide igualmente entre o usuário e N outras pessoas, distribuindo centavos restantes. */
+export function splitExpenseAmong(total: number, participantCount: number): number[] {
+  if (!Number.isFinite(total) || total <= 0) throw new Error("Informe um valor válido.");
+  if (!Number.isInteger(participantCount) || participantCount < 2) throw new Error("A divisão precisa ter pelo menos duas pessoas.");
+  const totalCents = Math.round(total * 100);
+  const base = Math.floor(totalCents / participantCount);
+  const remainder = totalCents % participantCount;
+  return Array.from({ length: participantCount }, (_, index) => (base + (index < remainder ? 1 : 0)) / 100);
+}
+
+/** Compatibilidade com os lançamentos compartilhados antigos (50/50). */
 export function splitExpense(total: number): { mine: number; other: number } {
-  const other = roundCents(total / 2);
-  return { mine: roundCents(total - other), other };
+  const [mine = 0, other = 0] = splitExpenseAmong(total, 2);
+  return { mine, other };
 }
 
 /** Descrição do a receber de uma despesa compartilhada, com o vínculo. */
