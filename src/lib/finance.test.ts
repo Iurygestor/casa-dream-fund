@@ -27,6 +27,7 @@ import {
   receivablesWhatsAppText,
   money,
 } from "./finance";
+import type { Transaction } from "./finance";
 // Despesa compartilhada: import separado — a lista acima é do #31/#32.
 import {
   findLinkedReceivables,
@@ -36,7 +37,6 @@ import {
   sharedReceivableDescription,
   splitExpense,
 } from "./finance";
-import type { Transaction } from "./finance";
 const s = {
   initial_balance: 9808.96,
   initial_date: "2026-12-01",
