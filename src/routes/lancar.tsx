@@ -25,7 +25,7 @@ import {
   monthName,
   dateValue,
   money,
-  splitExpense,
+  splitExpenseAmong,
 } from "@/lib/finance";
 import { pageHead } from "@/lib/metadata";
 import { suggestCategory, loadCategorizationRules } from "@/lib/categorization";
@@ -64,7 +64,7 @@ function LaunchForm({ initialType, initialReceivable }: { initialType: Transacti
     [creditCardId, setCreditCardId] = useState(p.creditCards[0]?.id ?? ""),
     [installments, setInstallments] = useState("1"),
     [depositBonus, setDepositBonus] = useState(false),
-    [shareWith, setShareWith] = useState(""),
+    [shareWith, setShareWith] = useState<string[]>([]),
     [busy, setBusy] = useState(false);
   const selectedCardId = creditCardId || p.creditCards[0]?.id || "";
   const categorySuggestion = useMemo(() => {
@@ -73,10 +73,11 @@ function LaunchForm({ initialType, initialReceivable }: { initialType: Transacti
     return result.category && result.category !== category ? result : null;
   }, [type, description, category, p.user, p.transactions]);
   const sharePreview = useMemo(() => {
-    if (type !== "despesa" || isReceivable || !shareWith.trim()) return null;
+    const people = shareWith.filter((person) => person.trim());
+    if (type !== "despesa" || isReceivable || !people.length) return null;
     const total = parseDecimal(amount);
     if (!Number.isFinite(total) || total <= 0) return null;
-    return splitExpense(total);
+    try { return splitExpenseAmong(total, people.length + 1); } catch { return null; }
   }, [type, isReceivable, shareWith, amount]);
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -119,9 +120,10 @@ function LaunchForm({ initialType, initialReceivable }: { initialType: Transacti
       }
     }
     setBusy(true);
-    const shared = type === "despesa" && !isReceivable && shareWith.trim().length > 0;
+    const peopleToShare = shareWith.map((person) => person.trim()).filter(Boolean);
+    const shared = type === "despesa" && !isReceivable && peopleToShare.length > 0;
     const saved = shared
-      ? await p.addSharedExpense(result.data, payment, shareWith.trim())
+      ? await p.addSharedExpense(result.data, payment, peopleToShare)
       : await p.add(result.data, depositBonus, payment);
     setBusy(false);
     if (saved) await navigate({ to: "/", search: { month: date.slice(0, 7) } });
@@ -280,23 +282,30 @@ function LaunchForm({ initialType, initialReceivable }: { initialType: Transacti
               </div>
             )}
             {type === "despesa" && (
-              <>
-                <label>
-                  Dividir com <span className="text-muted-foreground font-normal">opcional</span>
-                  <input
-                    value={shareWith}
-                    onChange={(e) => setShareWith(e.target.value)}
-                    maxLength={120}
-                    placeholder="Ex.: Mari"
-                  />
-                </label>
+              <div className="form-stack">
+                <div className="form-stack">
+                  <span className="field-label">
+                    Dividir com <span className="text-muted-foreground font-normal">opcional · sem limite de pessoas</span>
+                  </span>
+                  {shareWith.map((person, index) => (
+                    <div key={index} className="field-grid">
+                      <label>
+                        Pessoa {index + 1}
+                        <input value={person} onChange={(e) => setShareWith((current) => current.map((name, i) => i === index ? e.target.value : name))} maxLength={120} placeholder="Nome da pessoa" />
+                      </label>
+                      <Button type="button" variant="outline" onClick={() => setShareWith((current) => current.filter((_, i) => i !== index))}>Remover</Button>
+                    </div>
+                  ))}
+                  <Button type="button" variant="outline" onClick={() => setShareWith((current) => [...current, ""])}>+ Adicionar pessoa</Button>
+                </div>
                 {sharePreview && (
                   <p className="subtle-note" role="status">
-                    Divisão meio a meio: você {money(sharePreview.mine)} · {shareWith.trim()} {money(sharePreview.other)} (a receber
-                    {paymentMethod === "credit_card" ? " no mês do vencimento da fatura" : " neste mês"}).
+                    Divisão igual entre {sharePreview.length} pessoas: {sharePreview.map((value, index) => (
+                      <span key={index}> {index === 0 ? "você" : (shareWith.filter((person) => person.trim())[index - 1] || `Pessoa ${index}`)} {money(value)}{index < sharePreview.length - 1 ? " ·" : ""}</span>
+                    ))} (a receber {paymentMethod === "credit_card" ? "no mês do vencimento da fatura" : "neste mês"}).
                   </p>
                 )}
-              </>
+              </div>
             )}
             <label>
               Descrição <span className="text-muted-foreground font-normal">opcional</span>
