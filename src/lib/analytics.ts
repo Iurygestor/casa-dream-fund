@@ -13,7 +13,9 @@ export type AnalyticsEventName =
 export type AnalyticsEvent = {
   name: AnalyticsEventName;
   at: string;
-  properties?: Record<string, string | number | boolean>;
+  // `| undefined` explícito: o projeto usa `exactOptionalPropertyTypes`, e
+  // `logAnalyticsEvent` grava o campo mesmo sem propriedades.
+  properties?: Record<string, string | number | boolean> | undefined;
 };
 
 const optInKey = (userId: string) => `grana:analytics-optin:${userId}`;

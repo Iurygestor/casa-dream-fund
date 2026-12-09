@@ -102,11 +102,16 @@ function extractAmount(normalized: string): number | null {
   // Último recurso: um único número solto na frase ("gastei 45 no cartão").
   const numbers = [...clean.matchAll(/(\d+(?:[.,]\d+)?)/g)]
     .map((m) => m[1])
+    .filter((raw): raw is string => raw !== undefined)
     .filter((raw) => {
       const value = parseDecimal(raw);
       return Number.isFinite(value) && value > 0;
     });
-  if (numbers.length === 1) return parseDecimal(numbers[0]);
+  if (numbers.length === 1) {
+    const only = numbers[0];
+    if (only === undefined) return null;
+    return parseDecimal(only);
+  }
   return null;
 }
 

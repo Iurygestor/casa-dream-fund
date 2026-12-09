@@ -15,6 +15,7 @@ export const categories = [
   "Lazer",
   "Outros",
 ] as const;
+export type Category = (typeof categories)[number];
 export const types = ["despesa", "recebimento", "bonus", "aporte", "retirada"] as const;
 export type TransactionType = (typeof types)[number];
 export const RECEIVABLE_PREFIX = "[A RECEBER] ";

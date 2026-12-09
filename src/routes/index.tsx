@@ -47,7 +47,7 @@ function Index() {
       <PageHeading
         eyebrow={
           p.displayName
-            ? `BEM-VINDO, ${p.displayName.trim().split(" ")[0].toUpperCase()}`
+            ? `BEM-VINDO, ${(p.displayName.trim().split(" ")[0] ?? "").toUpperCase()}`
             : "BEM-VINDO AO GRANA"
         }
         title="O que vamos registrar hoje?"

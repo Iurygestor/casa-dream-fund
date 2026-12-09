@@ -171,9 +171,10 @@ export function TextExpenseChat({ full = false }: { full?: boolean }) {
   }
 
   async function confirmSave() {
-    if (!pending || pending.parsed.amount === null || !p.user) return;
-    setBusy(true);
+    if (!pending || !p.user) return;
     const parsed = pending.parsed;
+    if (parsed.amount === null) return;
+    setBusy(true);
     const saved = await p.add(
       {
         date: isoDate(),
