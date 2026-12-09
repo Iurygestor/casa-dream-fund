@@ -14,6 +14,186 @@ export type Database = {
   }
   public: {
     Tables: {
+      credit_card_installments: {
+        Row: {
+          amount: number
+          created_at: string
+          description: string | null
+          id: string
+          installment_number: number
+          invoice_id: string
+          total_installments: number
+          transaction_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount: number
+          created_at?: string
+          description?: string | null
+          id?: string
+          installment_number: number
+          invoice_id: string
+          total_installments: number
+          transaction_id: string
+          user_id?: string
+        }
+        Update: {
+          amount?: number
+          created_at?: string
+          description?: string | null
+          id?: string
+          installment_number?: number
+          invoice_id?: string
+          total_installments?: number
+          transaction_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "installment_invoice_fk"
+            columns: ["invoice_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "credit_card_invoices"
+            referencedColumns: ["id", "user_id"]
+          },
+          {
+            foreignKeyName: "installment_transaction_fk"
+            columns: ["transaction_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "transactions"
+            referencedColumns: ["id", "user_id"]
+          },
+        ]
+      }
+      credit_card_invoices: {
+        Row: {
+          card_id: string
+          closing_date: string
+          created_at: string
+          due_date: string
+          id: string
+          paid_amount: number
+          reference_month: string
+          status: string
+          total_amount: number
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          card_id: string
+          closing_date: string
+          created_at?: string
+          due_date: string
+          id?: string
+          paid_amount?: number
+          reference_month: string
+          status?: string
+          total_amount?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          card_id?: string
+          closing_date?: string
+          created_at?: string
+          due_date?: string
+          id?: string
+          paid_amount?: number
+          reference_month?: string
+          status?: string
+          total_amount?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "invoice_card_user_fk"
+            columns: ["card_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "credit_cards"
+            referencedColumns: ["id", "user_id"]
+          },
+        ]
+      }
+      credit_cards: {
+        Row: {
+          closing_day: number
+          created_at: string
+          credit_limit: number | null
+          due_day: number
+          id: string
+          institution: string
+          is_active: boolean
+          last_four_digits: string
+          name: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          closing_day: number
+          created_at?: string
+          credit_limit?: number | null
+          due_day: number
+          id?: string
+          institution: string
+          is_active?: boolean
+          last_four_digits: string
+          name: string
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          closing_day?: number
+          created_at?: string
+          credit_limit?: number | null
+          due_day?: number
+          id?: string
+          institution?: string
+          is_active?: boolean
+          last_four_digits?: string
+          name?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      monthly_budgets: {
+        Row: {
+          created_at: string
+          id: string
+          month: string
+          planned_expenses: NonNullable<Json>
+          planned_income: number
+          planned_income_sources: NonNullable<Json>
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          month: string
+          planned_expenses?: NonNullable<Json>
+          planned_income?: number
+          planned_income_sources?: NonNullable<Json>
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          month?: string
+          planned_expenses?: NonNullable<Json>
+          planned_income?: number
+          planned_income_sources?: NonNullable<Json>
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       plan_settings: {
         Row: {
           daily_rate: number
@@ -25,6 +205,7 @@ export type Database = {
           monthly_deposit: number
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           daily_rate?: number
           deposit_start?: string
@@ -52,6 +233,7 @@ export type Database = {
           display_name: string
           id: string
         }
+        ComputedFields: never
         Insert: {
           display_name?: string
           id: string
@@ -67,19 +249,26 @@ export type Database = {
           amount: number
           category: string | null
           created_at: string
+          credit_card_id: string | null
           date: string
           description: string
           id: string
+          installments_total: number | null
+          payment_method: string | null
           type: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           category?: string | null
           created_at?: string
+          credit_card_id?: string | null
           date: string
           description?: string
           id?: string
+          installments_total?: number | null
+          payment_method?: string | null
           type: string
           user_id?: string
         }
@@ -87,19 +276,42 @@ export type Database = {
           amount?: number
           category?: string | null
           created_at?: string
+          credit_card_id?: string | null
           date?: string
           description?: string
           id?: string
+          installments_total?: number | null
+          payment_method?: string | null
           type?: string
           user_id?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "transactions_credit_card_user_fk"
+            columns: ["credit_card_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "credit_cards"
+            referencedColumns: ["id", "user_id"]
+          },
+        ]
       }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
+      calculate_credit_card_invoice: {
+        Args: { p_card_id: string; p_purchase_date: string }
+        Returns: {
+          closing_date: string
+          due_date: string
+          reference_month: string
+        }[]
+      }
+      generate_credit_card_installments: {
+        Args: { p_transaction_id: string }
+        Returns: string
+      }
       restore_house_plan: { Args: { backup: Json }; Returns: undefined }
     }
     Enums: {
