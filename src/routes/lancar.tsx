@@ -279,7 +279,7 @@ function LaunchForm({ initialType, initialReceivable }: { initialType: Transacti
                 )}
               </div>
             )}
-            {type === "despesa" && !isReceivable && (
+            {type === "despesa" && (
               <>
                 <label>
                   Dividir com <span className="text-muted-foreground font-normal">opcional</span>

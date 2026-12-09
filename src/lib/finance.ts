@@ -376,6 +376,9 @@ export function sharedReceivableDescription(source: string, description: string,
  * Data do a receber de uma despesa compartilhada: à vista (Pix, débito,
  * dinheiro) cai no mês atual, na data da despesa; no cartão, segue a
  * regra do cartão — vence junto com a fatura (mês do vencimento).
+ * O mês do vencimento é resolvido pela regra única do dashboard (#31):
+ * `referenceMonthForDueMonth` mapeia o mês do vencimento para o mês de
+ * referência da fatura que contém a compra.
  */
 export function sharedReceivableDate(
   expenseDate: string,
@@ -384,7 +387,8 @@ export function sharedReceivableDate(
 ): string {
   if (payment?.method === "credit_card" && card) {
     const referenceMonth = invoiceMonthFor(expenseDate, card.closing_day);
-    return invoiceDueDate(referenceMonth, card.closing_day, card.due_day);
+    const dueMonth = card.due_day > card.closing_day ? referenceMonth : shiftMonth(referenceMonth, 1);
+    return invoiceDueDate(referenceMonthForDueMonth(dueMonth, card), card.closing_day, card.due_day);
   }
   return expenseDate;
 }
@@ -394,6 +398,370 @@ export function findLinkedReceivables(transactions: Transaction[], expenseId: st
   return transactions.filter(
     (t) => isReceivable(t) && normalizeTransaction(t).linkedExpenseId === expenseId,
   );
+}
+
+/**
+ * Normaliza um nome de fatura/cartão para comparar prevista do orçamento
+ * com linha de cartão: minúsculas, sem acento, sem os tokens "fatura",
+ * "cartão" e "crédito" e sem espaços.
+ * "Fatura C6" → "c6"; "Fatura Cartão c6 crédito" → "c6";
+ * "Fatura Nubank crédito" → "nubank" (não casa com "c6").
+ */
+export function normalizeInvoiceKey(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\bfatura\b/g, "")
+    .replace(/\bcartao\b/g, "")
+    .replace(/\bcredito\b/g, "")
+    .replace(/\s+/g, "");
+}
+
+/**
+ * Inverso do mapeamento de `invoiceDueDate`: dado o mês do vencimento M,
+ * o mês de referência R cujas compras vencem em M.
+ * Vence depois do fechamento → R = M; senão, R = M - 1.
+ * Ex.: C6 (fecha 31, vence 11): a fatura que vence em janeiro é a de
+ * dezembro. Não muda `invoiceMonthFor`/`cardInvoiceForMonth`/
+ * `invoiceDueDate`: eles definem a qual fatura uma compra pertence.
+ */
+export function referenceMonthForDueMonth(
+  dueMonth: string,
+  card: { closing_day: number; due_day: number },
+): string {
+  return card.due_day > card.closing_day ? dueMonth : shiftMonth(dueMonth, -1);
+}
+
+export type MonthBill = {
+  category: Category;
+  amount: number;
+  dueDate?: string;
+  /** Nome exibido (descrição da regra); sem ele, mostra a categoria. */
+  label?: string;
+  /** Conta vinda de uma regra recorrente (não do orçamento). */
+  ruleId?: string;
+  /** Conta vinda da fatura de um cartão: uma linha por cartão. */
+  cardId?: string;
+  /** Valor da despesa prevista do orçamento fundida nesta linha. */
+  plannedAmount?: number;
+  /** Valor da fatura do cartão (registrada ou derivada) fundida nesta linha. */
+  cardAmount?: number;
+  /** Categoria planejada do orçamento fundida nesta linha (p/ exclusão). */
+  plannedCategory?: Category;
+};
+
+export type RegisteredInvoiceLike = {
+  card_id: string;
+  due_date: string;
+  total_amount: number;
+  paid_amount: number;
+};
+
+/**
+ * Monta as contas do mês (planejadas + cartões, já fundidas).
+ *
+ * A fatura do cartão pertence ao mês do VENCIMENTO (o mês em que se paga),
+ * não ao mês do fechamento: para o mês exibido M, o derivado usa o mês de
+ * referência R = `referenceMonthForDueMonth(M)` e as faturas registradas
+ * entram pelo mês do `due_date`. Antes, cada fonte usava a sua própria
+ * convenção e os mesmos R$ 100 apareciam em dezembro (derivado) e em
+ * janeiro (registrada).
+ *
+ * Quando o orçamento já tem uma categoria prevista com o mesmo nome
+ * normalizado da fatura ("Fatura C6" ≈ "Fatura Cartão c6 crédito"), as
+ * duas somam numa linha só — decisão do usuário — e a linha guarda o
+ * desdobramento (prevista + fatura) para exibir e para excluir junto.
+ * Sem match, a linha do cartão fica avulsa como antes.
+ * Não inclui recorrentes (ficam no dashboard) e não ordena (o dashboard
+ * ordena após juntar tudo, como antes).
+ */
+export function buildMonthBills(args: {
+  month: string;
+  planned: { category: Category; amount: number }[];
+  cards: { id: string; name: string; closing_day: number; due_day: number }[];
+  invoices: RegisteredInvoiceLike[];
+  transactions: Transaction[];
+}): MonthBill[] {
+  const bills: MonthBill[] = args.planned.map((item) => ({
+    category: item.category,
+    amount: item.amount,
+  }));
+  for (const card of args.cards) {
+    const label = `Fatura ${card.name}`;
+    const reference = referenceMonthForDueMonth(args.month, card);
+    const dueInvoices = args.invoices.filter(
+      (invoice) => invoice.card_id === card.id && invoice.due_date.startsWith(args.month),
+    );
+    const rowRemaining = dueInvoices.reduce(
+      (sum, invoice) => sum + Math.max(0, invoice.total_amount - invoice.paid_amount),
+      0,
+    );
+    const derived = cardInvoiceForMonth(args.transactions, card, reference);
+    const cardAmount = Math.max(rowRemaining, derived.total);
+    if (cardAmount <= 0) continue;
+    const rowDue = dueInvoices.map((invoice) => invoice.due_date).sort()[0];
+    const dueDate = rowDue ?? derived.dueDate;
+    const plannedIndex = bills.findIndex(
+      (item) =>
+        !item.cardId &&
+        normalizeInvoiceKey(item.label ?? item.category) === normalizeInvoiceKey(label),
+    );
+    if (plannedIndex >= 0) {
+      const existing = bills[plannedIndex];
+      if (existing) {
+        bills[plannedIndex] = {
+          ...existing,
+          amount: roundCents(existing.amount + cardAmount),
+          dueDate,
+          cardId: card.id,
+          plannedAmount: existing.amount,
+          cardAmount,
+          plannedCategory: existing.category,
+        };
+      }
+    } else {
+      bills.push({ category: "Fatura C6", amount: cardAmount, dueDate, label, cardId: card.id });
+    }
+  }
+  return bills;
+}
+
+/** Faturas registradas vencendo no mês M (mesma regra usada no dashboard). */
+export function dueMonthInvoices<T extends { due_date: string }>(invoices: T[], month: string): T[] {
+  return invoices.filter((invoice) => invoice.due_date.startsWith(month));
+}
+
+export type InvoicePurchaseDetail = {
+  transaction: Transaction;
+  /** Número da parcela que cai neste mês (1 = primeira). */
+  installmentNumber: number;
+  installmentsTotal: number;
+  /** Valor desta parcela no mês. */
+  installmentAmount: number;
+};
+
+/**
+ * Compras que compõem a fatura do cartão no mês, com o número da parcela
+ * que cai no mês — para o detalhamento da fatura em Contas do mês.
+ */
+export function cardInvoicePurchaseDetails(
+  transactions: Transaction[],
+  card: CreditCardLike,
+  month: string,
+): InvoicePurchaseDetail[] {
+  return cardInvoiceTransactions(transactions, card, month).map((transaction) => {
+    const installments = isValidInstallments(transaction.installments_total)
+      ? transaction.installments_total
+      : 1;
+    const firstMonth = invoiceMonthFor(transaction.date, card.closing_day);
+    let installmentNumber = 1;
+    for (let index = 0; index < installments; index++) {
+      if (shiftMonth(firstMonth, index) === month) {
+        installmentNumber = index + 1;
+        break;
+      }
+    }
+    return {
+      transaction,
+      installmentNumber,
+      installmentsTotal: installments,
+      installmentAmount: roundCents(transaction.amount / installments),
+    };
+  });
+}
+
+export type InvoiceDetail = {
+  /** Rótulo exibido da linha ("Fatura C6"). */
+  label: string;
+  month: string;
+  total: number;
+  dueDate?: string;
+  /** Despesa prevista do orçamento fundida nesta linha, quando houver. */
+  planned?: { category: Category; amount: number };
+  /** Compras que compõem o derivado da fatura no mês de referência. */
+  purchases: InvoicePurchaseDetail[];
+  /** Total do derivado (soma das parcelas das compras no mês). */
+  purchasesTotal: number;
+  /** Restante das faturas registradas vencendo neste mês. */
+  registeredTotal: number;
+};
+
+/**
+ * Composição da linha de fatura de Contas do mês: prevista + compras +
+ * fatura registrada. É o mesmo conjunto que `buildMonthBills` usa para
+ * montar o valor da linha — o detalhe só abre essa conta.
+ * Devolve null quando a linha não é de fatura de cartão.
+ */
+export function invoiceDetailForBill(args: {
+  bill: MonthBill;
+  month: string;
+  cards: { id: string; name: string; closing_day: number; due_day: number }[];
+  invoices: RegisteredInvoiceLike[];
+  transactions: Transaction[];
+}): InvoiceDetail | null {
+  const card = args.cards.find((item) => item.id === args.bill.cardId);
+  if (!card) return null;
+  const reference = referenceMonthForDueMonth(args.month, card);
+  const purchases = cardInvoicePurchaseDetails(args.transactions, card, reference);
+  const purchasesTotal = roundCents(
+    purchases.reduce((sum, item) => sum + item.installmentAmount, 0),
+  );
+  const registeredTotal = roundCents(
+    args.invoices
+      .filter((invoice) => invoice.card_id === card.id && invoice.due_date.startsWith(args.month))
+      .reduce((sum, invoice) => sum + Math.max(0, invoice.total_amount - invoice.paid_amount), 0),
+  );
+  // `exactOptionalPropertyTypes`: os opcionais só entram quando definidos.
+  const detail: InvoiceDetail = {
+    label: args.bill.label ?? args.bill.category,
+    month: args.month,
+    total: args.bill.amount,
+    purchases,
+    purchasesTotal,
+    registeredTotal,
+  };
+  if (args.bill.dueDate) detail.dueDate = args.bill.dueDate;
+  if (args.bill.plannedAmount !== undefined && args.bill.plannedCategory !== undefined) {
+    detail.planned = { category: args.bill.plannedCategory, amount: args.bill.plannedAmount };
+  }
+  return detail;
+}
+
+export type InvoiceDetailRow = {
+  kind: "prevista" | "compra" | "fatura";
+  description: string;
+  date: string;
+  amount: number;
+};
+
+/**
+ * Linhas da composição para exportação: prevista + cada compra + (quando a
+ * fatura registrada passa do derivado) a diferença da fatura registrada.
+ * As linhas somam o total da fatura.
+ */
+export function invoiceDetailRows(detail: InvoiceDetail): InvoiceDetailRow[] {
+  const rows: InvoiceDetailRow[] = [];
+  if (detail.planned) {
+    rows.push({
+      kind: "prevista",
+      description: `Prevista no orçamento (${detail.planned.category})`,
+      date: "",
+      amount: detail.planned.amount,
+    });
+  }
+  for (const item of detail.purchases) {
+    const t = item.transaction;
+    rows.push({
+      kind: "compra",
+      description:
+        (t.description || t.category || "Compra") +
+        (item.installmentsTotal > 1
+          ? ` — parcela ${item.installmentNumber}/${item.installmentsTotal}`
+          : ""),
+      date: t.date,
+      amount: item.installmentAmount,
+    });
+  }
+  if (detail.registeredTotal > detail.purchasesTotal) {
+    rows.push({
+      kind: "fatura",
+      description:
+        detail.purchases.length === 0
+          ? "Fatura registrada"
+          : "Diferença da fatura registrada",
+      date: detail.dueDate ?? "",
+      amount: roundCents(detail.registeredTotal - detail.purchasesTotal),
+    });
+  }
+  return rows;
+}
+
+const invoiceCsvCell = (value: unknown) => {
+  const text = value === null || value === undefined ? "" : String(value);
+  return /[;"\n\r]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+};
+
+/** CSV da composição da fatura (mesmo formato `;` do resto do app). */
+export function invoiceDetailCsv(detail: InvoiceDetail): string {
+  const rows: unknown[][] = [["tipo", "descricao", "data", "valor"]];
+  for (const row of invoiceDetailRows(detail)) {
+    rows.push([row.kind, row.description, row.date, row.amount]);
+  }
+  rows.push(["total", detail.label, "", detail.total]);
+  return "\uFEFF" + rows.map((row) => row.map(invoiceCsvCell).join(";")).join("\r\n");
+}
+
+/** Texto pronto para compartilhar a fatura no WhatsApp. */
+export function invoiceDetailWhatsAppText(detail: InvoiceDetail): string {
+  const lines: string[] = [];
+  lines.push(`${detail.label} — ${monthName(detail.month)}`);
+  lines.push(
+    `Total: ${money(detail.total)}${detail.dueDate ? ` · Vencimento ${dateValue(detail.dueDate).toLocaleDateString("pt-BR")}` : ""}`,
+  );
+  lines.push("");
+  if (detail.planned) {
+    lines.push(`Prevista no orçamento: ${money(detail.planned.amount)}`);
+  }
+  if (detail.purchases.length > 0) {
+    lines.push(`Compras no cartão (${money(detail.purchasesTotal)}):`);
+    for (const item of detail.purchases) {
+      const t = item.transaction;
+      const installment =
+        item.installmentsTotal > 1 ? ` (${item.installmentNumber}/${item.installmentsTotal})` : "";
+      lines.push(
+        `• ${t.description || t.category || "Compra"} — ${dateValue(t.date).toLocaleDateString("pt-BR")} — ${money(item.installmentAmount)}${installment}`,
+      );
+    }
+  }
+  if (detail.registeredTotal > detail.purchasesTotal) {
+    lines.push(`Fatura registrada: ${money(detail.registeredTotal)}`);
+  }
+  return lines.join("\n");
+}
+
+export type ReceivablesBySource = {
+  source: string;
+  total: number;
+  items: Transaction[];
+};
+
+/** Contas a receber agrupadas por pessoa/fonte, maior valor primeiro. */
+export function groupReceivablesBySource(receivables: Transaction[]): ReceivablesBySource[] {
+  const groups = new Map<string, Transaction[]>();
+  for (const t of receivables) {
+    const source = normalizeTransaction(t).source ?? "Fonte não informada";
+    const items = groups.get(source) ?? [];
+    items.push(t);
+    groups.set(source, items);
+  }
+  return [...groups.entries()]
+    .map(([source, items]) => ({
+      source,
+      total: roundCents(items.reduce((sum, item) => sum + item.amount, 0)),
+      items: [...items].sort((a, b) => a.date.localeCompare(b.date)),
+    }))
+    .sort((a, b) => b.total - a.total);
+}
+
+/** Texto pronto para cobrar os a receber no WhatsApp. */
+export function receivablesWhatsAppText(args: {
+  month: string;
+  receivables: Transaction[];
+}): string {
+  const lines: string[] = [`A receber — ${monthName(args.month)}`];
+  for (const group of groupReceivablesBySource(args.receivables)) {
+    lines.push(`${group.source} — ${money(group.total)}`);
+    for (const item of group.items) {
+      const details = normalizeTransaction(item);
+      lines.push(
+        `• ${details.cleanDescription} — ${money(item.amount)} (previsto para ${dateValue(item.date).toLocaleDateString("pt-BR")})`,
+      );
+    }
+  }
+  const total = roundCents(args.receivables.reduce((sum, item) => sum + item.amount, 0));
+  lines.push(`Total a receber: ${money(total)}`);
+  return lines.join("\n");
 }
 
 export const backupSchema = z.object({

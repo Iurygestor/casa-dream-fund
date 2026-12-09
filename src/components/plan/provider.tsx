@@ -354,7 +354,7 @@ export function PlanProvider({ children }: { children: ReactNode }) {
       if (!expenseId) throw new Error("Não foi possível identificar o lançamento salvo.");
       const card =
         payment?.method === "credit_card"
-          ? query.data?.creditCards.find((c) => c.id === payment.credit_card_id)
+          ? query.data?.creditCards.find((c) => c.id === payment.cardId)
           : undefined;
       receivableId = await insertTransactionRow(account, {
         date: sharedReceivableDate(expense.date, payment, card),
