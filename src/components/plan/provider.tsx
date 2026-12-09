@@ -11,7 +11,7 @@ import {
   bonusEntries,
   backupSchema,
   paymentInsertFields,
-  splitExpense,
+  splitExpenseAmong,
   sharedReceivableDate,
   sharedReceivableDescription,
   findLinkedReceivables,
@@ -74,11 +74,11 @@ type PlanContext = {
     bonus: boolean,
     payment?: TransactionPayment,
   ) => Promise<boolean>;
-  /** Lança uma despesa dividida 50/50 e cria o a receber da outra pessoa. */
+  /** Divide igualmente entre o usuário e todas as pessoas informadas. */
   addSharedExpense: (
     expense: Omit<Transaction, "id">,
     payment: TransactionPayment | undefined,
-    shareWith: string,
+    shareWith: string[],
   ) => Promise<boolean>;
   remove: (id: string, options?: { silent?: boolean }) => Promise<void>;
   removeInvoice: (id: string, options?: { silent?: boolean }) => Promise<void>;
@@ -321,21 +321,20 @@ export function PlanProvider({ children }: { children: ReactNode }) {
   };
 
   /**
-   * Despesa compartilhada: divide 50/50, salva a despesa com a parte do
-   * usuário e cria o a receber da outra pessoa, vinculado à despesa.
-   * Pix/débito/dinheiro → a receber no mês atual; cartão → no mês do
-   * vencimento da fatura. Se qualquer passo falhar, desfaz o que salvou.
+   * Divide igualmente entre o usuário e todas as pessoas informadas.
+   * Cada parte de terceiros vira um a receber vinculado à despesa original.
+   * Se qualquer inserção falhar, desfaz todos os registros já criados.
    */
   const addSharedExpense = async (
     expense: Omit<Transaction, "id">,
     payment: TransactionPayment | undefined,
-    shareWith: string,
+    shareWith: string[],
   ) => {
     const account = requireUser();
     if (!account) return false;
-    const person = shareWith.trim();
-    if (!person) {
-      toast.error("Informe com quem você dividiu a despesa.");
+    const people = [...new Set(shareWith.map((name) => name.trim()).filter(Boolean))];
+    if (!people.length) {
+      toast.error("Informe pelo menos uma pessoa para dividir a despesa.");
       return false;
     }
     if (expense.type !== "despesa") {
@@ -343,34 +342,31 @@ export function PlanProvider({ children }: { children: ReactNode }) {
       return false;
     }
     let expenseId: string | null = null;
-    let receivableId: string | null = null;
+    const receivableIds: string[] = [];
     try {
-      const { mine, other } = splitExpense(expense.amount);
-      if (mine <= 0 || other <= 0) {
-        toast.error("Valor muito pequeno para dividir em dois.");
-        return false;
-      }
+      const shares = splitExpenseAmong(expense.amount, people.length + 1);
+      const mine = shares[0] ?? 0;
+      if (shares.some((share) => share <= 0)) throw new Error("Valor muito pequeno para dividir entre essa quantidade de pessoas.");
       expenseId = await insertTransactionRow(account, { ...expense, amount: mine }, payment);
       if (!expenseId) throw new Error("Não foi possível identificar o lançamento salvo.");
-      const card =
-        payment?.method === "credit_card"
-          ? query.data?.creditCards.find((c) => c.id === payment.cardId)
-          : undefined;
-      receivableId = await insertTransactionRow(account, {
-        date: sharedReceivableDate(expense.date, payment, card),
-        type: "recebimento",
-        amount: other,
-        category: null,
-        description: sharedReceivableDescription(person, expense.description, expenseId),
-      }, undefined);
+      const card = payment?.method === "credit_card" ? query.data?.creditCards.find((c) => c.id === payment.cardId) : undefined;
+      for (const [index, person] of people.entries()) {
+        const receivableId = await insertTransactionRow(account, {
+          date: sharedReceivableDate(expense.date, payment, card),
+          type: "recebimento",
+          amount: shares[index + 1] ?? 0,
+          category: null,
+          description: sharedReceivableDescription(person, expense.description, expenseId),
+        }, undefined);
+        if (!receivableId) throw new Error("Não foi possível identificar um dos valores a receber.");
+        receivableIds.push(receivableId);
+      }
       await invalidate();
-      toast.success(
-        `Despesa dividida: você ${money(mine)} e ${person} ${money(other)} — a receber criado para ${money(other)}.`,
-      );
+      toast.success(`Despesa dividida entre ${people.length + 1} pessoas. Sua parte: ${money(mine)}.`);
       logAnalyticsEvent(account.id, "first_transaction");
       return true;
     } catch (error) {
-      if (receivableId) await rollbackTransactionRow(account, receivableId);
+      for (const receivableId of receivableIds) await rollbackTransactionRow(account, receivableId);
       if (expenseId) await rollbackTransactionRow(account, expenseId);
       console.error("Erro ao salvar despesa dividida:", error);
       toast.error(error instanceof Error ? error.message : "Não foi possível salvar. Tente novamente.");
