@@ -149,7 +149,7 @@ function LaunchForm({ initialType, initialReceivable }: { initialType: Transacti
                       type="button"
                       aria-pressed={type === t && !isReceivable}
                       variant={type === t && !isReceivable ? "default" : "outline"}
-                      onClick={() => { setType(t); setIsReceivable(false); setShareWith(""); }}
+                      onClick={() => { setType(t); setIsReceivable(false); setShareWith([]); }}
                     >
                       <Icon />
                       {typeLabels[t]}
@@ -160,7 +160,7 @@ function LaunchForm({ initialType, initialReceivable }: { initialType: Transacti
                   type="button"
                   aria-pressed={isReceivable}
                   variant={isReceivable ? "default" : "outline"}
-                  onClick={() => { setType("recebimento"); setIsReceivable(true); setShareWith(""); }}
+                  onClick={() => { setType("recebimento"); setIsReceivable(true); setShareWith([]); }}
                 >
                   <Clock />
                   A receber
