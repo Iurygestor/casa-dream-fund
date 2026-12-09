@@ -4633,3 +4633,182 @@ details[open] > .disclosure-summary .disclosure-chevron {
     font-size: 15px;
   }
 }
+
+/* Responsividade mobile (390px) — correções da auditoria estática de
+   2026-12-09. Só ajustes de largura e de toque; nada muda no desktop
+   além do indicado. Regras no fim do arquivo para prevalecerem sobre as
+   anteriores em caso de empate de especificidade. */
+
+/* Diálogos de fatura com a mesma margem lateral dos demais diálogos: sem
+   esta regra, o DialogContent padrão (w-full max-w-lg) encostava nas
+   bordas da tela no celular. */
+.invoice-detail-dialog {
+  width: min(100% - 28px, 480px);
+}
+.invoice-edit-dialog {
+  width: min(100% - 28px, 480px);
+}
+
+/* Faturas: total e "Restam …" empilhados e alinhados à direita, em vez de
+   lado a lado com nowrap — o par somava ~200px e espremia a descrição e
+   os botões da linha em 390px. */
+.card-invoice-list .transaction-value {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+/* Ajustes: o texto das ações não pode forçar a linha para além do painel. */
+.settings-action > div {
+  min-width: 0;
+}
+.settings-action strong,
+.settings-action p {
+  overflow-wrap: anywhere;
+}
+
+/* Chat (home e /agente) e diálogo de edição: estes campos estavam sem
+   borda/fundo — só `flex: 1` ou `width: 100%` — porque o preflight do
+   Tailwind remove o estilo padrão dos inputs. No celular, o campo
+   principal do app ficava invisível. Mesmo tratamento dos demais campos. */
+.text-chat-input input {
+  min-width: 0;
+  min-height: 46px;
+  border: 1px solid var(--border);
+  background: var(--background);
+  color: var(--foreground);
+  border-radius: 10px;
+  padding: 12px 14px;
+  outline: none;
+}
+.text-chat-input input:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--secondary);
+}
+.text-chat-input input::placeholder {
+  color: var(--muted-foreground);
+}
+.text-chat-input button {
+  min-width: 44px;
+  min-height: 44px;
+}
+.text-chat-confirm label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.text-chat-confirm select,
+.income-edit-form input,
+.income-edit-form select {
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  border: 1px solid var(--border);
+  background: var(--background);
+  color: var(--foreground);
+  border-radius: 10px;
+  padding: 12px 14px;
+  outline: none;
+}
+.text-chat-confirm select:focus,
+.income-edit-form input:focus,
+.income-edit-form select:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--secondary);
+}
+
+/* Prévia de extrato (/ajustes e /banco): o seletor de categoria também
+   estava sem estilo; mantém a largura máxima da linha. */
+.statement-row select {
+  min-height: 44px;
+  border: 1px solid var(--border);
+  background: var(--background);
+  color: var(--foreground);
+  border-radius: 9px;
+  padding: 0 10px;
+}
+
+@media (max-width: 700px) {
+  /* Alvos de toque dos botões de ícone das contas (32px → 40px). As
+     colunas acompanham para o botão não estourar a grade. */
+  .bills-panel .bill-row-with-delete {
+    grid-template-columns: minmax(0, 1fr) 44px;
+  }
+  .bills-panel .bill-row-with-delete.has-detail {
+    grid-template-columns: minmax(0, 1fr) 42px 42px;
+  }
+  .bills-panel .bill-row-with-delete .bill-delete-button,
+  .bill-detail-button {
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+  }
+  /* Projeção: seletores de vista e período com 30–34px de altura. */
+  .projection-view-switch button,
+  .projection-periods button {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 640px) {
+  .registered-card-actions button {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+@media (max-width: 600px) {
+  /* Home: valores da faixa-resumo cortados com reticências em 390px
+     (coluna de ~97px, valor com nowrap). Permite a quebra e reduz a fonte. */
+  .month-strip-stats strong {
+    font-size: 14px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  /* Botão de excluir da linha de despesa do mês (32px → 40px). */
+  .month-payment-row > button {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+@media (max-width: 560px) {
+  /* Ações de receita/retirada empilhadas: 31px → 34px (o par cabe na
+     altura mínima da linha: 34px × 2 + 4px de gap = 72px ≤ 76px). */
+  .income-entry-actions button,
+  .withdrawal-entry-actions button {
+    width: 34px;
+    height: 34px;
+    flex-basis: 34px;
+  }
+  /* Prévia de extrato/importação: descrição + categoria + valor +
+     ações somavam ~480px e os botões eram cortados em 390px. Quebra em
+     linhas: descrição em cima, categoria + valor no meio, ações em
+     largura total embaixo. */
+  .statement-row {
+    flex-wrap: wrap;
+    row-gap: 10px;
+  }
+  .statement-row .statement-main {
+    flex: 1 1 160px;
+  }
+  .statement-row .income-entry-actions {
+    flex: 1 1 100%;
+    flex-direction: row;
+  }
+  .statement-row .income-entry-actions button {
+    flex: 1;
+    min-height: 40px;
+  }
+}
+
+@media (max-width: 520px) {
+  /* Faturas: botões de editar/excluir da linha (30px → 40px). */
+  .invoice-row-actions button {
+    width: 40px;
+    height: 40px;
+  }
+}
