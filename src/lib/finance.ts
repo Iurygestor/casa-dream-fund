@@ -353,54 +353,6 @@ export function cardInvoiceForMonth(
 }
 
 /**
- * Divide uma despesa igualmente entre o usuário e outra pessoa.
- * A parte da outra pessoa é arredondada para centavos e o resto fica com
- * o usuário: 100,00 → 50,00/50,00; 99,99 → 49,99 (usuário) / 50,00.
- */
-export function splitExpense(total: number): { mine: number; other: number } {
-  const other = roundCents(total / 2);
-  return { mine: roundCents(total - other), other };
-}
-
-/** Descrição do a receber de uma despesa compartilhada, com o vínculo. */
-export function sharedReceivableDescription(source: string, description: string, expenseId: string): string {
-  const prefix = `${RECEIVABLE_PREFIX}Fonte: ${source} | `;
-  const marker = ` [despesa:${expenseId}]`;
-  // A descrição da despesa pode ter até 500 caracteres: corta o excesso
-  // para o a receber continuar cabendo no mesmo limite.
-  const maxDescription = Math.max(0, 500 - prefix.length - marker.length);
-  return prefix + description.slice(0, maxDescription) + marker;
-}
-
-/**
- * Data do a receber de uma despesa compartilhada: à vista (Pix, débito,
- * dinheiro) cai no mês atual, na data da despesa; no cartão, segue a
- * regra do cartão — vence junto com a fatura (mês do vencimento).
- * O mês do vencimento é resolvido pela regra única do dashboard (#31):
- * `referenceMonthForDueMonth` mapeia o mês do vencimento para o mês de
- * referência da fatura que contém a compra.
- */
-export function sharedReceivableDate(
-  expenseDate: string,
-  payment: TransactionPayment | undefined,
-  card: CreditCardLike | undefined,
-): string {
-  if (payment?.method === "credit_card" && card) {
-    const referenceMonth = invoiceMonthFor(expenseDate, card.closing_day);
-    const dueMonth = card.due_day > card.closing_day ? referenceMonth : shiftMonth(referenceMonth, 1);
-    return invoiceDueDate(referenceMonthForDueMonth(dueMonth, card), card.closing_day, card.due_day);
-  }
-  return expenseDate;
-}
-
-/** Contas a receber vinculadas a uma despesa (despesa compartilhada). */
-export function findLinkedReceivables(transactions: Transaction[], expenseId: string): Transaction[] {
-  return transactions.filter(
-    (t) => isReceivable(t) && normalizeTransaction(t).linkedExpenseId === expenseId,
-  );
-}
-
-/**
  * Normaliza um nome de fatura/cartão para comparar prevista do orçamento
  * com linha de cartão: minúsculas, sem acento, sem os tokens "fatura",
  * "cartão" e "crédito" e sem espaços.
@@ -932,4 +884,52 @@ export function projection(s: Settings, rows: Transaction[], simulated: number, 
       }
     }
   return { points, milestones, goalMonth, realNow };
+}
+
+/**
+ * Divide uma despesa igualmente entre o usuário e outra pessoa.
+ * A parte da outra pessoa é arredondada para centavos e o resto fica com
+ * o usuário: 100,00 → 50,00/50,00; 99,99 → 49,99 (usuário) / 50,00.
+ */
+export function splitExpense(total: number): { mine: number; other: number } {
+  const other = roundCents(total / 2);
+  return { mine: roundCents(total - other), other };
+}
+
+/** Descrição do a receber de uma despesa compartilhada, com o vínculo. */
+export function sharedReceivableDescription(source: string, description: string, expenseId: string): string {
+  const prefix = `${RECEIVABLE_PREFIX}Fonte: ${source} | `;
+  const marker = ` [despesa:${expenseId}]`;
+  // A descrição da despesa pode ter até 500 caracteres: corta o excesso
+  // para o a receber continuar cabendo no mesmo limite.
+  const maxDescription = Math.max(0, 500 - prefix.length - marker.length);
+  return prefix + description.slice(0, maxDescription) + marker;
+}
+
+/**
+ * Data do a receber de uma despesa compartilhada: à vista (Pix, débito,
+ * dinheiro) cai no mês atual, na data da despesa; no cartão, segue a
+ * regra do cartão — vence junto com a fatura (mês do vencimento).
+ * O mês do vencimento é resolvido pela regra única do dashboard (#31):
+ * `referenceMonthForDueMonth` mapeia o mês do vencimento para o mês de
+ * referência da fatura que contém a compra.
+ */
+export function sharedReceivableDate(
+  expenseDate: string,
+  payment: TransactionPayment | undefined,
+  card: CreditCardLike | undefined,
+): string {
+  if (payment?.method === "credit_card" && card) {
+    const referenceMonth = invoiceMonthFor(expenseDate, card.closing_day);
+    const dueMonth = card.due_day > card.closing_day ? referenceMonth : shiftMonth(referenceMonth, 1);
+    return invoiceDueDate(referenceMonthForDueMonth(dueMonth, card), card.closing_day, card.due_day);
+  }
+  return expenseDate;
+}
+
+/** Contas a receber vinculadas a uma despesa (despesa compartilhada). */
+export function findLinkedReceivables(transactions: Transaction[], expenseId: string): Transaction[] {
+  return transactions.filter(
+    (t) => isReceivable(t) && normalizeTransaction(t).linkedExpenseId === expenseId,
+  );
 }

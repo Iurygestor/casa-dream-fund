@@ -50,7 +50,6 @@ import {
   parseDecimal,
   buildMonthBills,
   cardInvoiceTransactions,
-  findLinkedReceivables,
   dueMonthInvoices,
   referenceMonthForDueMonth,
   invoiceDetailForBill,
@@ -60,8 +59,9 @@ import {
   normalizeInvoiceKey,
   type MonthBill,
   type InvoiceDetail,
-  type Transaction,
 } from "@/lib/finance";
+// Despesa compartilhada: import separado — a lista acima é do #31/#32.
+import { findLinkedReceivables, type Transaction } from "@/lib/finance";
 import { pageHead } from "@/lib/metadata";
 import { toast } from "sonner";
 import {
