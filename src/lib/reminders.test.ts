@@ -181,4 +181,93 @@ describe("Lembretes", () => {
     });
     expect(reminders).toEqual([]);
   });
+
+  it("fatura registrada vencendo neste mês conta em Contas a vencer", () => {
+    const reminders = computeReminders({
+      ...base,
+      budgets: [],
+      today: "2027-01-05",
+      creditCardInvoices: [
+        {
+          card_id: "card-c6",
+          reference_month: "2027-01",
+          closing_date: "2026-12-31",
+          due_date: "2027-01-11",
+          total_amount: 100,
+          paid_amount: 0,
+          status: "open",
+        },
+      ],
+      creditCards: [{ id: "card-c6", name: "Cartão c6 crédito" }],
+    });
+    const bill = reminders.find((r) => r.kind === "bill_due");
+    expect(bill).toBeDefined();
+    expect(bill?.detail).toContain("R$ 100,00");
+    expect(bill?.action.to).toBe("/dashboard");
+  });
+
+  it("prevista fundida não conta duas vezes", () => {
+    const input = {
+      ...base,
+      budgets: [{ month: "2027-01", planned_expenses: { "Fatura C6": 698.16 } }],
+      today: "2027-01-05",
+      creditCardInvoices: [
+        {
+          card_id: "card-c6",
+          reference_month: "2027-01",
+          closing_date: "2026-12-31",
+          due_date: "2027-01-11",
+          total_amount: 100,
+          paid_amount: 0,
+          status: "open",
+        },
+      ],
+      creditCards: [{ id: "card-c6", name: "Cartão c6 crédito" }],
+    };
+    // Sem baixa: só o lembrete da prevista (a fatura está fundida nela).
+    const reminders = computeReminders(input);
+    expect(reminders.filter((r) => r.kind === "bill_due")).toHaveLength(1);
+    // Com a baixa fundida, some o lembrete.
+    const paid = computeReminders({
+      ...input,
+      transactions: [
+        transaction({
+          description: "Baixa de conta: Fatura C6 | 2027-01",
+          amount: 798.16,
+          date: "2027-01-05",
+          category: "Fatura C6",
+        }),
+      ],
+    });
+    expect(paid.filter((r) => r.kind === "bill_due")).toHaveLength(0);
+  });
+
+  it("linha de cartão avulsa paga não gera lembrete", () => {
+    const reminders = computeReminders({
+      ...base,
+      budgets: [],
+      today: "2027-01-05",
+      creditCardInvoices: [
+        {
+          card_id: "card-c6",
+          reference_month: "2027-01",
+          closing_date: "2026-12-31",
+          due_date: "2027-01-11",
+          total_amount: 100,
+          paid_amount: 0,
+          status: "open",
+        },
+      ],
+      creditCards: [{ id: "card-c6", name: "Cartão c6 crédito" }],
+      transactions: [
+        transaction({
+          description: "Baixa de conta: Fatura Cartão c6 crédito | 2027-01",
+          amount: 100,
+          date: "2027-01-05",
+          category: "Fatura C6",
+        }),
+      ],
+    });
+    expect(reminders.filter((r) => r.kind === "bill_due")).toHaveLength(0);
+  });
 });

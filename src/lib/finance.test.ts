@@ -16,6 +16,9 @@ import {
   bestPurchaseDate,
   cardInvoiceForMonth,
   cardInvoiceTransactions,
+  normalizeInvoiceKey,
+  referenceMonthForDueMonth,
+  buildMonthBills,
 } from "./finance";
 import type { Transaction } from "./finance";
 const s = {
@@ -360,5 +363,97 @@ describe("Fatura do cartão: fechamento, vencimento e melhor dia", () => {
     // A parcelada sai por inteiro: janeiro e fevereiro também zeram.
     expect(cardInvoiceForMonth(remaining, card, "2027-01").total).toBe(0);
     expect(cardInvoiceForMonth(remaining, card, "2027-02").total).toBe(0);
+  });
+});
+
+describe("Fatura no mês do vencimento e fusão com a prevista", () => {
+  it("mapeia o mês do vencimento para o mês de referência da fatura", () => {
+    // C6: fecha 31, vence 11 → a fatura que vence em janeiro é a de dezembro.
+    expect(referenceMonthForDueMonth("2027-01", { closing_day: 31, due_day: 11 })).toBe("2026-12");
+    expect(referenceMonthForDueMonth("2026-12", { closing_day: 31, due_day: 11 })).toBe("2026-11");
+    // Nubank: fecha 30, vence 10 → idem.
+    expect(referenceMonthForDueMonth("2027-01", { closing_day: 30, due_day: 10 })).toBe("2026-12");
+    // Fecha 10, vence 20 → vence no mesmo mês da referência.
+    expect(referenceMonthForDueMonth("2026-12", { closing_day: 10, due_day: 20 })).toBe("2026-12");
+  });
+
+  it("normaliza nomes de fatura para o matching", () => {
+    expect(normalizeInvoiceKey("Fatura C6")).toBe("c6");
+    expect(normalizeInvoiceKey("Fatura Cartão c6 crédito")).toBe("c6");
+    expect(normalizeInvoiceKey("Fatura Nubank crédito")).toBe("nubank");
+    expect(normalizeInvoiceKey("FATURA C6")).toBe("c6");
+  });
+
+  it("funde a prevista com a fatura do cartão no mês do vencimento (caso ao vivo)", () => {
+    const card = { id: "card-c6", name: "Cartão c6 crédito", closing_day: 31, due_day: 11 };
+    const purchase: Transaction = {
+      id: "00000000-0000-4000-8000-000000000001",
+      date: "2026-12-09",
+      type: "despesa",
+      amount: 100,
+      category: "Outros",
+      description: "Mercado",
+      payment_method: "credit_card",
+      credit_card_id: "card-c6",
+      installments_total: 1,
+    };
+    const invoices = [
+      { card_id: "card-c6", due_date: "2027-01-11", total_amount: 100, paid_amount: 0 },
+    ];
+    const january = buildMonthBills({
+      month: "2027-01",
+      planned: [{ category: "Fatura C6", amount: 698.16 }],
+      cards: [card],
+      invoices,
+      transactions: [purchase],
+    });
+    expect(january).toHaveLength(1);
+    const line = january[0];
+    expect(line).toBeDefined();
+    expect(line?.category).toBe("Fatura C6");
+    expect(line?.amount).toBeCloseTo(798.16);
+    expect(line?.cardId).toBe("card-c6");
+    expect(line?.plannedAmount).toBe(698.16);
+    expect(line?.cardAmount).toBe(100);
+    expect(line?.plannedCategory).toBe("Fatura C6");
+    expect(line?.dueDate).toBe("2027-01-11");
+    // Dezembro não tem mais a fatura: ela pertence a janeiro.
+    const december = buildMonthBills({
+      month: "2026-12",
+      planned: [],
+      cards: [card],
+      invoices,
+      transactions: [purchase],
+    });
+    expect(december).toHaveLength(0);
+  });
+
+  it("não funde a prevista com outro cartão", () => {
+    const c6 = { id: "card-c6", name: "Cartão c6 crédito", closing_day: 31, due_day: 11 };
+    const nubank = { id: "card-nu", name: "Nubank crédito", closing_day: 30, due_day: 10 };
+    const purchase: Transaction = {
+      id: "00000000-0000-4000-8000-000000000001",
+      date: "2026-12-09",
+      type: "despesa",
+      amount: 100,
+      category: "Outros",
+      description: "Mercado",
+      payment_method: "credit_card",
+      credit_card_id: "card-nu",
+      installments_total: 1,
+    };
+    const bills = buildMonthBills({
+      month: "2027-01",
+      planned: [{ category: "Fatura C6", amount: 698.16 }],
+      cards: [c6, nubank],
+      invoices: [],
+      transactions: [purchase],
+    });
+    expect(bills).toHaveLength(2);
+    expect(bills[0]?.category).toBe("Fatura C6");
+    expect(bills[0]?.amount).toBe(698.16);
+    expect(bills[0]?.cardId).toBeUndefined();
+    expect(bills[1]?.label).toBe("Fatura Nubank crédito");
+    expect(bills[1]?.amount).toBe(100);
   });
 });

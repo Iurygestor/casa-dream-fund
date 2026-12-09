@@ -39,8 +39,9 @@ function Index() {
         transactions: p.transactions,
         budgets: p.budgets,
         invoices: p.creditCardInvoices,
+        creditCards: p.creditCards,
       }),
-    [p.settings, p.transactions, p.budgets, p.creditCardInvoices],
+    [p.settings, p.transactions, p.budgets, p.creditCardInvoices, p.creditCards],
   );
   return (
     <>

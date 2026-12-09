@@ -337,6 +337,139 @@ export function cardInvoiceForMonth(
     dueDate: invoiceDueDate(month, card.closing_day, card.due_day),
   };
 }
+
+/**
+ * Normaliza um nome de fatura/cartão para comparar prevista do orçamento
+ * com linha de cartão: minúsculas, sem acento, sem os tokens "fatura",
+ * "cartão" e "crédito" e sem espaços.
+ * "Fatura C6" → "c6"; "Fatura Cartão c6 crédito" → "c6";
+ * "Fatura Nubank crédito" → "nubank" (não casa com "c6").
+ */
+export function normalizeInvoiceKey(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\bfatura\b/g, "")
+    .replace(/\bcartao\b/g, "")
+    .replace(/\bcredito\b/g, "")
+    .replace(/\s+/g, "");
+}
+
+/**
+ * Inverso do mapeamento de `invoiceDueDate`: dado o mês do vencimento M,
+ * o mês de referência R cujas compras vencem em M.
+ * Vence depois do fechamento → R = M; senão, R = M - 1.
+ * Ex.: C6 (fecha 31, vence 11): a fatura que vence em janeiro é a de
+ * dezembro. Não muda `invoiceMonthFor`/`cardInvoiceForMonth`/
+ * `invoiceDueDate`: eles definem a qual fatura uma compra pertence.
+ */
+export function referenceMonthForDueMonth(
+  dueMonth: string,
+  card: { closing_day: number; due_day: number },
+): string {
+  return card.due_day > card.closing_day ? dueMonth : shiftMonth(dueMonth, -1);
+}
+
+export type MonthBill = {
+  category: Category;
+  amount: number;
+  dueDate?: string;
+  /** Nome exibido (descrição da regra); sem ele, mostra a categoria. */
+  label?: string;
+  /** Conta vinda de uma regra recorrente (não do orçamento). */
+  ruleId?: string;
+  /** Conta vinda da fatura de um cartão: uma linha por cartão. */
+  cardId?: string;
+  /** Valor da despesa prevista do orçamento fundida nesta linha. */
+  plannedAmount?: number;
+  /** Valor da fatura do cartão (registrada ou derivada) fundida nesta linha. */
+  cardAmount?: number;
+  /** Categoria planejada do orçamento fundida nesta linha (p/ exclusão). */
+  plannedCategory?: Category;
+};
+
+export type RegisteredInvoiceLike = {
+  card_id: string;
+  due_date: string;
+  total_amount: number;
+  paid_amount: number;
+};
+
+/**
+ * Monta as contas do mês (planejadas + cartões, já fundidas).
+ *
+ * A fatura do cartão pertence ao mês do VENCIMENTO (o mês em que se paga),
+ * não ao mês do fechamento: para o mês exibido M, o derivado usa o mês de
+ * referência R = `referenceMonthForDueMonth(M)` e as faturas registradas
+ * entram pelo mês do `due_date`. Antes, cada fonte usava a sua própria
+ * convenção e os mesmos R$ 100 apareciam em dezembro (derivado) e em
+ * janeiro (registrada).
+ *
+ * Quando o orçamento já tem uma categoria prevista com o mesmo nome
+ * normalizado da fatura ("Fatura C6" ≈ "Fatura Cartão c6 crédito"), as
+ * duas somam numa linha só — decisão do usuário — e a linha guarda o
+ * desdobramento (prevista + fatura) para exibir e para excluir junto.
+ * Sem match, a linha do cartão fica avulsa como antes.
+ * Não inclui recorrentes (ficam no dashboard) e não ordena (o dashboard
+ * ordena após juntar tudo, como antes).
+ */
+export function buildMonthBills(args: {
+  month: string;
+  planned: { category: Category; amount: number }[];
+  cards: { id: string; name: string; closing_day: number; due_day: number }[];
+  invoices: RegisteredInvoiceLike[];
+  transactions: Transaction[];
+}): MonthBill[] {
+  const bills: MonthBill[] = args.planned.map((item) => ({
+    category: item.category,
+    amount: item.amount,
+  }));
+  for (const card of args.cards) {
+    const label = `Fatura ${card.name}`;
+    const reference = referenceMonthForDueMonth(args.month, card);
+    const dueInvoices = args.invoices.filter(
+      (invoice) => invoice.card_id === card.id && invoice.due_date.startsWith(args.month),
+    );
+    const rowRemaining = dueInvoices.reduce(
+      (sum, invoice) => sum + Math.max(0, invoice.total_amount - invoice.paid_amount),
+      0,
+    );
+    const derived = cardInvoiceForMonth(args.transactions, card, reference);
+    const cardAmount = Math.max(rowRemaining, derived.total);
+    if (cardAmount <= 0) continue;
+    const rowDue = dueInvoices.map((invoice) => invoice.due_date).sort()[0];
+    const dueDate = rowDue ?? derived.dueDate;
+    const plannedIndex = bills.findIndex(
+      (item) =>
+        !item.cardId &&
+        normalizeInvoiceKey(item.label ?? item.category) === normalizeInvoiceKey(label),
+    );
+    if (plannedIndex >= 0) {
+      const existing = bills[plannedIndex];
+      if (existing) {
+        bills[plannedIndex] = {
+          ...existing,
+          amount: roundCents(existing.amount + cardAmount),
+          dueDate,
+          cardId: card.id,
+          plannedAmount: existing.amount,
+          cardAmount,
+          plannedCategory: existing.category,
+        };
+      }
+    } else {
+      bills.push({ category: "Fatura C6", amount: cardAmount, dueDate, label, cardId: card.id });
+    }
+  }
+  return bills;
+}
+
+/** Faturas registradas vencendo no mês M (mesma regra usada no dashboard). */
+export function dueMonthInvoices<T extends { due_date: string }>(invoices: T[], month: string): T[] {
+  return invoices.filter((invoice) => invoice.due_date.startsWith(month));
+}
+
 export const backupSchema = z.object({
   version: z.literal(1),
   settings: settingsSchema,

@@ -6,6 +6,7 @@ import {
   money,
   monthName,
   monthlyTotals,
+  normalizeInvoiceKey,
   plannedDeposit,
   reserveBalance,
   type Settings,
@@ -28,6 +29,7 @@ export type ReminderInput = {
   budgets: { month: string; planned_expenses: Record<string, number> }[];
   transactions: Transaction[];
   creditCardInvoices: {
+    card_id?: string;
     reference_month: string;
     closing_date: string;
     due_date: string;
@@ -35,6 +37,8 @@ export type ReminderInput = {
     paid_amount: number;
     status: string;
   }[];
+  /** Cartões para identificar a fatura (rótulo) na cobertura da prevista. */
+  creditCards?: { id: string; name: string }[];
   today?: string;
 };
 
@@ -51,6 +55,9 @@ export function computeReminders(input: ReminderInput): Reminder[] {
   const month = today.slice(0, 7);
   const dayOfMonth = Number(today.slice(8, 10));
   const reminders: Reminder[] = [];
+  // Faturas cujo fechamento já gerou `invoice_closing`: o bloco de
+  // vencimento abaixo não as conta de novo.
+  const closingCovered = new Set<(typeof input.creditCardInvoices)[number]>();
 
   for (const invoice of input.creditCardInvoices) {
     if (invoice.status === "paid") continue;
@@ -65,18 +72,28 @@ export function computeReminders(input: ReminderInput): Reminder[] {
       severity: days <= 1 ? "urgent" : days <= 3 ? "warning" : "info",
       action: { to: "/faturas", label: "Ver faturas" },
     });
+    closingCovered.add(invoice);
   }
 
   const budget = input.budgets.find((item) => item.month === month);
   if (budget) {
     const planned = Object.entries(budget.planned_expenses).filter(([, amount]) => amount > 0);
     const pending = planned.filter(([category, amount]) => {
+      // A baixa pode ter a descrição da categoria ("Fatura C6") ou a do
+      // rótulo do cartão ("Fatura Cartão c6 crédito"): a linha fundida
+      // paga com o rótulo, e o valor é o total fundido (>= prevista).
+      const descriptions = [`${BILL_SETTLEMENT_PREFIX}${category} | ${month}`];
+      for (const card of input.creditCards ?? []) {
+        if (normalizeInvoiceKey(category) === normalizeInvoiceKey(`Fatura ${card.name}`)) {
+          descriptions.push(`${BILL_SETTLEMENT_PREFIX}Fatura ${card.name} | ${month}`);
+        }
+      }
       const settlement = input.transactions.find(
         (t) =>
           t.type === "despesa" &&
           isBillSettlement(t) &&
-          t.description === `${BILL_SETTLEMENT_PREFIX}${category} | ${month}` &&
-          t.amount === amount,
+          descriptions.includes(t.description) &&
+          t.amount >= amount,
       );
       return !settlement;
     });
@@ -94,6 +111,63 @@ export function computeReminders(input: ReminderInput): Reminder[] {
         action: { to: "/dashboard", label: "Ver contas do mês" },
       });
     }
+  }
+
+  // Faturas registradas vencendo neste mês e ainda não cobertas por outro
+  // lembrete: a fatura do cartão não é categoria do orçamento, então o
+  // bloco `bill_due` acima nunca a via — e "Contas a vencer" ficava em 0
+  // mesmo com fatura a pagar. Cada fatura conta uma única vez: se o
+  // fechamento já gerou `invoice_closing`, se a prevista fundida já gerou
+  // `bill_due`, ou se a baixa já quitou o restante, ela não entra aqui.
+  // Ressalva: quem pagou só a prevista (R$ 698,16) antes da fatura chegar
+  // fica sem este lembrete, mas o dashboard ainda mostra a linha fundida
+  // como não paga — o dashboard é a fonte da verdade para pagar.
+  const uncoveredInvoices = input.creditCardInvoices.filter((invoice) => {
+    if (invoice.status === "paid") return false;
+    const remaining = Math.max(0, invoice.total_amount - invoice.paid_amount);
+    if (remaining <= 0) return false;
+    if (!invoice.due_date.startsWith(month)) return false;
+    if (closingCovered.has(invoice)) return false;
+    const card = invoice.card_id
+      ? (input.creditCards ?? []).find((item) => item.id === invoice.card_id)
+      : undefined;
+    const label = card ? `Fatura ${card.name}` : null;
+    // Baixa da linha do cartão (avulsa ou fundida) quita o restante.
+    if (label) {
+      const paidByLabel = input.transactions.some(
+        (t) =>
+          t.type === "despesa" &&
+          isBillSettlement(t) &&
+          t.description === `${BILL_SETTLEMENT_PREFIX}${label} | ${month}` &&
+          t.amount >= remaining,
+      );
+      if (paidByLabel) return false;
+    }
+    // Prevista fundida com este cartão: o `bill_due` da prevista já conta
+    // a linha uma vez — não contar a fatura de novo.
+    if (label && budget) {
+      const merged = Object.keys(budget.planned_expenses).some(
+        (category) => normalizeInvoiceKey(category) === normalizeInvoiceKey(label),
+      );
+      if (merged) return false;
+    }
+    return true;
+  });
+  if (uncoveredInvoices.length > 0) {
+    const total = uncoveredInvoices.reduce(
+      (sum, invoice) => sum + Math.max(0, invoice.total_amount - invoice.paid_amount),
+      0,
+    );
+    reminders.push({
+      kind: "bill_due",
+      title: "Fatura(s) vencendo neste mês",
+      detail:
+        uncoveredInvoices.length === 1
+          ? `Fatura de ${money(total)} vencendo neste mês.`
+          : `${uncoveredInvoices.length} faturas vencendo neste mês somando ${money(total)}.`,
+      severity: dayOfMonth >= 25 ? "urgent" : "warning",
+      action: { to: "/dashboard", label: "Ver contas do mês" },
+    });
   }
 
   const planned = plannedDeposit(month, input.settings);
