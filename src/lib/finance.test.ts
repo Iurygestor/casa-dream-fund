@@ -15,6 +15,7 @@ import {
   invoiceDueDate,
   bestPurchaseDate,
   cardInvoiceForMonth,
+  cardInvoiceTransactions,
 } from "./finance";
 import type { Transaction } from "./finance";
 const s = {
@@ -259,5 +260,105 @@ describe("Fatura do cartão: fechamento, vencimento e melhor dia", () => {
     expect(cardInvoiceForMonth(transactions, card, "2027-02").total).toBe(160);
     // Março: nada.
     expect(cardInvoiceForMonth(transactions, card, "2027-03").total).toBe(0);
+  });
+
+  it("lista as compras que compõem a fatura do mês (só as somadas no derivado)", () => {
+    const card = { id: "card-c6", closing_day: 31, due_day: 30 };
+    const purchase = (over: Partial<Transaction>): Transaction => ({
+      id: "00000000-0000-4000-8000-000000000001",
+      date: "2026-12-06",
+      type: "despesa",
+      amount: 300,
+      category: "Outros",
+      description: "Compra no cartão",
+      payment_method: "credit_card",
+      credit_card_id: "card-c6",
+      installments_total: 3,
+      ...over,
+    });
+    const transactions = [
+      purchase({}),
+      purchase({
+        id: "00000000-0000-4000-8000-000000000002",
+        date: "2026-12-20",
+        amount: 45,
+        installments_total: 1,
+      }),
+      purchase({
+        id: "00000000-0000-4000-8000-000000000003",
+        date: "2027-01-02",
+        amount: 120,
+        installments_total: 2,
+      }),
+      purchase({
+        id: "00000000-0000-4000-8000-000000000004",
+        credit_card_id: "card-nubank",
+      }),
+      purchase({
+        id: "00000000-0000-4000-8000-000000000005",
+        payment_method: "pix",
+        credit_card_id: null,
+        installments_total: null,
+      }),
+    ];
+    const ids = (month: string) =>
+      cardInvoiceTransactions(transactions, card, month).map((t) => t.id);
+    // Dezembro: a parcelada de 300/3 (1ª) e a à vista de 45.
+    expect(ids("2026-12")).toEqual([
+      "00000000-0000-4000-8000-000000000001",
+      "00000000-0000-4000-8000-000000000002",
+    ]);
+    // Janeiro: a parcelada de 300/3 (2ª) e a de 120/2 (1ª).
+    expect(ids("2027-01")).toEqual([
+      "00000000-0000-4000-8000-000000000001",
+      "00000000-0000-4000-8000-000000000003",
+    ]);
+    // Fevereiro: a parcelada de 300/3 (3ª) e a de 120/2 (2ª).
+    expect(ids("2027-02")).toEqual([
+      "00000000-0000-4000-8000-000000000001",
+      "00000000-0000-4000-8000-000000000003",
+    ]);
+    // Março: nenhuma parcela cai aqui.
+    expect(ids("2027-03")).toEqual([]);
+  });
+
+  it("excluir as compras listadas zera o derivado — a linha some de Contas do mês", () => {
+    const card = { id: "card-nubank", closing_day: 10, due_day: 20 };
+    const purchase = (over: Partial<Transaction>): Transaction => ({
+      id: "00000000-0000-4000-8000-000000000001",
+      date: "2026-12-06",
+      type: "despesa",
+      amount: 100,
+      category: "Outros",
+      description: "Compra no Nubank",
+      payment_method: "credit_card",
+      credit_card_id: "card-nubank",
+      installments_total: 1,
+      ...over,
+    });
+    const transactions = [
+      purchase({}),
+      // Parcelada: cai em dezembro, janeiro e fevereiro.
+      purchase({
+        id: "00000000-0000-4000-8000-000000000002",
+        date: "2026-12-08",
+        amount: 90,
+        installments_total: 3,
+      }),
+      // Outro cartão não entra.
+      purchase({
+        id: "00000000-0000-4000-8000-000000000003",
+        credit_card_id: "card-c6",
+      }),
+    ];
+    // Caso do bug: sem fatura registrada, só derivado (R$ 130 em dezembro).
+    expect(cardInvoiceForMonth(transactions, card, "2026-12").total).toBe(130);
+    const composing = cardInvoiceTransactions(transactions, card, "2026-12");
+    const remaining = transactions.filter((t) => !composing.some((item) => item.id === t.id));
+    // A linha some: o derivado vai a zero.
+    expect(cardInvoiceForMonth(remaining, card, "2026-12").total).toBe(0);
+    // A parcelada sai por inteiro: janeiro e fevereiro também zeram.
+    expect(cardInvoiceForMonth(remaining, card, "2027-01").total).toBe(0);
+    expect(cardInvoiceForMonth(remaining, card, "2027-02").total).toBe(0);
   });
 });

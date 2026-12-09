@@ -69,8 +69,8 @@ type PlanContext = {
     bonus: boolean,
     payment?: TransactionPayment,
   ) => Promise<boolean>;
-  remove: (id: string) => Promise<void>;
-  removeInvoice: (id: string) => Promise<void>;
+  remove: (id: string, options?: { silent?: boolean }) => Promise<void>;
+  removeInvoice: (id: string, options?: { silent?: boolean }) => Promise<void>;
   updateTransaction: (id: string, values: Pick<Transaction, "date" | "amount" | "description" | "type" | "category">) => Promise<void>;
   removeBudgetCategory: (month: string, category: string) => Promise<void>;
   saveBudget: (
@@ -287,7 +287,7 @@ export function PlanProvider({ children }: { children: ReactNode }) {
       return false;
     }
   };
-  const remove = async (id: string) => {
+  const remove = async (id: string, options?: { silent?: boolean }) => {
     const account = requireUser();
     if (!account) return;
     try {
@@ -298,7 +298,9 @@ export function PlanProvider({ children }: { children: ReactNode }) {
         .eq("id", id);
       if (error) throw error;
       await invalidate();
-      toast.success("Lançamento excluído");
+      // silent: usado pela exclusão da fatura em "Contas do mês", que apaga
+      // várias compras de uma vez e mostra um único toast no final.
+      if (!options?.silent) toast.success("Lançamento excluído");
     } catch (error) {
       // Antes, uma falha aqui não mostrava nada: o botão só ficava em
       // "Aguarde…" e parecia que excluir não funcionava.
@@ -306,7 +308,7 @@ export function PlanProvider({ children }: { children: ReactNode }) {
       throw error;
     }
   };
-  const removeInvoice = async (id: string) => {
+  const removeInvoice = async (id: string, options?: { silent?: boolean }) => {
     const account = requireUser();
     if (!account) return;
     try {
@@ -326,7 +328,9 @@ export function PlanProvider({ children }: { children: ReactNode }) {
         .eq("id", id);
       if (error) throw error;
       await invalidate();
-      toast.success("Fatura excluída.");
+      // silent: mesmo motivo do `remove` — a exclusão da fatura em
+      // "Contas do mês" mostra um único toast no final.
+      if (!options?.silent) toast.success("Fatura excluída.");
     } catch (error) {
       toast.error(`Não foi possível excluir a fatura. ${describeError(error)}`);
       throw error;

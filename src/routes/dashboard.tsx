@@ -46,6 +46,7 @@ import {
   normalizeTransaction,
   parseDecimal,
   cardInvoiceForMonth,
+  cardInvoiceTransactions,
 } from "@/lib/finance";
 import { pageHead } from "@/lib/metadata";
 import { toast } from "sonner";
@@ -926,9 +927,14 @@ function Dashboard() {
               ? " O lançamento que marcou esta conta como paga também será excluído."
               : "";
             const displayName = deletingBill.label ?? deletingBill.category;
+            // A fatura É a soma das compras no cartão: avisa que as compras
+            // que a compõem neste mês saem junto (parcelada sai por inteiro).
+            const cardNote = deletingBill.cardId
+              ? " As compras no cartão que compõem esta fatura neste mês serão excluídas junto — uma compra parcelada sai por inteiro, com todas as parcelas."
+              : "";
             return isPlanned
               ? `A categoria “${displayName}” será removida do orçamento de ${monthName(month)}.${paidNote} Esta ação não pode ser desfeita.`
-              : `A fatura “${displayName}” de ${monthName(month)} será excluída.${paidNote} Esta ação não pode ser desfeita.`;
+              : `A fatura “${displayName}” de ${monthName(month)} será excluída.${cardNote}${paidNote} Esta ação não pode ser desfeita.`;
           })()}
           label="Excluir despesa"
           onConfirm={async () => {
@@ -938,13 +944,30 @@ function Dashboard() {
             const isPlanned =
               !deletingBill.cardId && !!budget && deletingBill.category in budget.planned_expenses;
             if (deletingBill.cardId) {
-              // Fatura de um cartão: exclui só as faturas desse cartão no mês
-              // (e a baixa, se houver) — não as dos outros cartões.
+              // Fatura de um cartão: exclui as faturas registradas desse
+              // cartão no mês (e a baixa, se houver) — não as dos outros
+              // cartões — E as compras no cartão que compõem o total
+              // derivado. A linha é o maior entre a fatura registrada e o
+              // derivado: sem apagar as compras, a linha voltava no
+              // refetch; e quando não havia fatura registrada, a exclusão
+              // não apagava nada e fechava em silêncio.
+              const card = p.creditCards.find((item) => item.id === deletingBill.cardId);
               const cardInvoices = monthInvoices.filter(
                 (item) => item.card_id === deletingBill.cardId,
               );
-              for (const invoice of cardInvoices) await p.removeInvoice(invoice.id);
-              if (payment) await p.remove(payment.id);
+              const purchases = card ? cardInvoiceTransactions(p.transactions, card, month) : [];
+              const purchaseIds = purchases
+                .map((item) => item.id)
+                .filter((id) => id !== payment?.id);
+              if (cardInvoices.length === 0 && purchaseIds.length === 0 && !payment) {
+                toast.info("Não há fatura registrada nem compras neste mês para excluir.");
+              } else {
+                for (const invoice of cardInvoices)
+                  await p.removeInvoice(invoice.id, { silent: true });
+                for (const id of purchaseIds) await p.remove(id, { silent: true });
+                if (payment) await p.remove(payment.id, { silent: true });
+                toast.success("Fatura excluída.");
+              }
             } else if (isPlanned) {
               // Confere antes de apagar qualquer coisa: antes, a baixa era
               // apagada e só depois vinha "despesa não encontrada neste

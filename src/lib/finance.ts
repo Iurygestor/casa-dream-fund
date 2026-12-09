@@ -279,6 +279,37 @@ export function bestPurchaseDate(month: string, closingDay: number): string {
 export type CreditCardLike = { id: string; closing_day: number; due_day: number };
 
 /**
+ * Compras que compõem a fatura do cartão no mês: exatamente as transações
+ * que `cardInvoiceForMonth` soma — despesa no cartão, com alguma parcela
+ * caindo no mês. A exclusão da fatura em "Contas do mês" usa esta lista:
+ * a fatura É a soma dessas compras, então apagar a soma sem apagar as
+ * partes faria a linha voltar no refetch.
+ */
+export function cardInvoiceTransactions(
+  transactions: Transaction[],
+  card: CreditCardLike,
+  month: string,
+): Transaction[] {
+  return transactions.filter((transaction) => {
+    if (
+      transaction.type !== "despesa" ||
+      transaction.payment_method !== "credit_card" ||
+      transaction.credit_card_id !== card.id
+    ) {
+      return false;
+    }
+    const installments = isValidInstallments(transaction.installments_total)
+      ? transaction.installments_total
+      : 1;
+    const firstMonth = invoiceMonthFor(transaction.date, card.closing_day);
+    for (let index = 0; index < installments; index++) {
+      if (shiftMonth(firstMonth, index) === month) return true;
+    }
+    return false;
+  });
+}
+
+/**
  * Fatura do cartão no mês, calculada a partir das compras lançadas no app:
  * cada compra entra na fatura do mês do fechamento (invoiceMonthFor) e cada
  * parcela cai na fatura do seu mês. Devolve o total (arredondado) e o
@@ -291,14 +322,7 @@ export function cardInvoiceForMonth(
   month: string,
 ): { total: number; dueDate: string } {
   let total = 0;
-  for (const transaction of transactions) {
-    if (
-      transaction.type !== "despesa" ||
-      transaction.payment_method !== "credit_card" ||
-      transaction.credit_card_id !== card.id
-    ) {
-      continue;
-    }
+  for (const transaction of cardInvoiceTransactions(transactions, card, month)) {
     const installments = isValidInstallments(transaction.installments_total)
       ? transaction.installments_total
       : 1;
