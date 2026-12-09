@@ -93,6 +93,7 @@ function InvoicesPage() {
     const limit = parseDecimal(form.credit_limit);
     const closingDay = Number(form.closing_day);
     const dueDay = Number(form.due_day);
+    const digits = form.last_four_digits.replace(/\D/g, "").slice(-4);
     if (!form.name.trim() || !form.institution.trim() || !Number.isFinite(limit) || limit <= 0) {
       toast.error("Preencha o nome, a instituição e um limite válido.");
       return;
@@ -102,11 +103,17 @@ function InvoicesPage() {
       toast.error("Informe dias de fechamento e vencimento entre 1 e 31.");
       return;
     }
+    // O banco exige os 4 dígitos (CHECK `^[0-9]{4}$`, coluna NOT NULL): sem
+    // eles o cadastro quebrava no banco com um erro críptico.
+    if (digits.length !== 4) {
+      toast.error("Informe os 4 últimos dígitos do cartão.");
+      return;
+    }
     setSaving(true);
     const values = {
       name: form.name.trim().slice(0, 80),
       institution: form.institution.trim().slice(0, 80),
-      last_four_digits: form.last_four_digits.replace(/\D/g, "").slice(-4) || null,
+      last_four_digits: digits,
       credit_limit: limit,
       closing_day: closingDay,
       due_day: dueDay,
@@ -227,8 +234,8 @@ function InvoicesPage() {
               <label>Banco ou instituição
                 <input value={form.institution} onChange={(e) => setForm({ ...form, institution: e.target.value })} placeholder="Ex.: C6 Bank" maxLength={80} required />
               </label>
-              <label>Últimos 4 dígitos <span>(opcional)</span>
-                <input value={form.last_four_digits} onChange={(e) => setForm({ ...form, last_four_digits: e.target.value.replace(/\D/g, "").slice(0, 4) })} inputMode="numeric" placeholder="0000" maxLength={4} />
+              <label>Últimos 4 dígitos
+                <input value={form.last_four_digits} onChange={(e) => setForm({ ...form, last_four_digits: e.target.value.replace(/\D/g, "").slice(0, 4) })} inputMode="numeric" placeholder="0000" maxLength={4} required />
               </label>
               <label>Limite total
                 <div className="card-limit-input"><span>R$</span><input value={form.credit_limit} onChange={(e) => setForm({ ...form, credit_limit: e.target.value })} inputMode="decimal" placeholder="0,00" required /></div>

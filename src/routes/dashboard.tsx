@@ -1024,7 +1024,7 @@ function Dashboard() {
             // num follow-up depois do merge (aí as linhas já são da main).
             const note = linkedReceivablesNote(p.transactions, p.creditCards, deletingBill, month);
             return note ? `Excluir despesa do mês?${note}` : "Excluir despesa do mês?";
-          })()},
+          })()}
           description={(() => {
             if (!deletingBill) return "Esta ação não pode ser desfeita.";
             const budget = p.budgets.find((item) => item.month === month);

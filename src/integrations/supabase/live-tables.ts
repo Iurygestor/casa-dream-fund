@@ -130,7 +130,35 @@ type TransactionExtraInsert = {
   source?: string | null | undefined;
 };
 
-type LiveTables = Database["public"]["Tables"] & {
+/**
+ * `Omit` em vez de `&` com o `Insert`/`Update` do gerado: depois que o
+ * `types.ts` foi regenerado com as colunas de pagamento, a interseção
+ * `string | null` (do gerado) com `string | null | undefined` (deste
+ * arquivo) resulta em `string | null` — o `| undefined` se perdia e o
+ * `tsc`, com `exactOptionalPropertyTypes`, rejeitava `credit_card_id:
+ * undefined` vindo do `transactionSchema`. `Omit` faz estes campos
+ * SUBSTITUÍREM os do gerado, preservando o `| undefined` intencional.
+ */
+type GeneratedTransactions = Database["public"]["Tables"]["transactions"];
+type TransactionRow = Omit<
+  GeneratedTransactions["Row"],
+  keyof TransactionPaymentFields | keyof TransactionStatusFields
+> &
+  TransactionPaymentFields &
+  TransactionStatusFields;
+type TransactionInsert = Omit<GeneratedTransactions["Insert"], keyof TransactionExtraInsert> &
+  TransactionExtraInsert;
+type TransactionUpdate = Omit<GeneratedTransactions["Update"], keyof TransactionExtraInsert> &
+  TransactionExtraInsert;
+
+/**
+ * `transactions` sai do mapa do gerado antes da soma (`Omit`): as tabelas
+ * definidas AQUI substituem as do `types.ts`. Sem o `Omit`, a interseção
+ * acontecia na entrada da tabela — `Insert` do gerado (com
+ * `credit_card_id?: string | null`) somado ao `TransactionInsert` — e o
+ * `| undefined` continuava se perdendo na soma.
+ */
+type LiveTables = Omit<Database["public"]["Tables"], "transactions"> & {
   monthly_budgets: {
     Row: MonthlyBudgetRow;
     Insert: MonthlyBudgetInsert;
@@ -156,25 +184,25 @@ type LiveTables = Database["public"]["Tables"] & {
     Relationships: [];
   };
   transactions: {
-    Row: Database["public"]["Tables"]["transactions"]["Row"] &
-      TransactionPaymentFields &
-      TransactionStatusFields;
-    Insert: Database["public"]["Tables"]["transactions"]["Insert"] & TransactionExtraInsert;
-    Update: Database["public"]["Tables"]["transactions"]["Update"] & TransactionExtraInsert;
+    Row: TransactionRow;
+    Insert: TransactionInsert;
+    Update: TransactionUpdate;
     Relationships: [];
   };
 };
 
-/** `Database` + as tabelas que só existem no banco ao vivo. */
+/**
+ * `Database` + as tabelas que só existem no banco ao vivo.
+ *
+ * `Functions` NÃO é sobrescrito: o `types.ts` regenerado já traz
+ * `generate_credit_card_installments` (`Returns: string`) e
+ * `restore_house_plan`. Sobrescrevê-lo com `Returns: undefined` fazia a
+ * interseção `string & undefined` virar `never`, o que reduzia a entrada da
+ * função a `never` — e o `rpc` passava a exigir `args` de tipo `undefined`.
+ */
 export type LiveDatabase = Omit<Database, "public"> & {
-  public: Omit<Database["public"], "Tables" | "Functions"> & {
+  public: Omit<Database["public"], "Tables"> & {
     Tables: LiveTables;
-    Functions: Database["public"]["Functions"] & {
-      generate_credit_card_installments: {
-        Args: { p_transaction_id: string };
-        Returns: undefined;
-      };
-    };
   };
 };
 
