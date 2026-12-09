@@ -103,7 +103,8 @@ export function dailySummary(input: AgentInput): DailySummary {
       budgets: input.budgets,
       transactions: input.transactions,
       creditCardInvoices: input.invoices,
-      creditCards: input.creditCards,
+      // `exactOptionalPropertyTypes`: só passa quando definido.
+      ...(input.creditCards ? { creditCards: input.creditCards } : {}),
     });
   const spentToday = input.transactions
     .filter((t) => t.type === "despesa" && t.date === today)
