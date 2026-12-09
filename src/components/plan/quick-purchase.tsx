@@ -6,7 +6,9 @@ import {
   categories,
   isValidInstallments,
   isoDate,
+  money,
   parseDecimal,
+  splitExpenseAmong,
   type TransactionPayment,
 } from "@/lib/finance";
 import {
@@ -22,8 +24,8 @@ import {
  *
  * A data é sempre hoje, a categoria e o pagamento começam com o último uso
  * (Pix quando não há histórico) e a descrição sugere a categoria sozinha
- * (regras do usuário, histórico e palavras comuns de mercado). O formulário
- * completo continua em /lancar — isto aqui é só o atalho de poucos toques.
+ * (regras do usuário, histórico e palavras comuns de mercado). Também permite
+ * dividir a compra com várias pessoas sem sair da tela inicial.
  */
 export function QuickPurchase() {
   const p = usePlan();
@@ -39,6 +41,7 @@ export function QuickPurchase() {
     () => loadQuickPurchasePrefs(userId).installments,
   );
   const [categoryTouched, setCategoryTouched] = useState(false);
+  const [shareWith, setShareWith] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
 
   // Quando a conta termina de carregar, traz a última preferência do usuário.
@@ -77,22 +80,33 @@ export function QuickPurchase() {
       ? { method: paymentValue }
       : undefined;
 
+  const sharePreview = useMemo(() => {
+    const people = [...new Set(shareWith.map((person) => person.trim()).filter(Boolean))];
+    const total = parseDecimal(amount);
+    if (!people.length || !Number.isFinite(total) || total <= 0) return null;
+    try {
+      return { people, shares: splitExpenseAmong(total, people.length + 1) };
+    } catch {
+      return null;
+    }
+  }, [amount, shareWith]);
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     const value = parseDecimal(amount);
     if (!Number.isFinite(value) || value <= 0) return;
+    const people = [...new Set(shareWith.map((person) => person.trim()).filter(Boolean))];
     setBusy(true);
-    const saved = await p.add(
-      {
-        date: isoDate(),
-        type: "despesa",
-        amount: value,
-        category,
-        description: description.trim() || category,
-      },
-      false,
-      quickPayment,
-    );
+    const expense = {
+      date: isoDate(),
+      type: "despesa" as const,
+      amount: value,
+      category,
+      description: description.trim() || category,
+    };
+    const saved = people.length
+      ? await p.addSharedExpense(expense, quickPayment, people)
+      : await p.add(expense, false, quickPayment);
     setBusy(false);
     if (!saved) return;
     if (p.user) {
@@ -109,6 +123,7 @@ export function QuickPurchase() {
     }
     setAmount("");
     setDescription("");
+    setShareWith([]);
     setCategoryTouched(false);
   }
 
@@ -208,6 +223,51 @@ export function QuickPurchase() {
         {suggestion && suggestion === category && description.trim().length >= 3 && (
           <p className="subtle-note" role="status">
             Categoria sugerida: <strong>{suggestion}</strong> — troque acima se não for essa.
+          </p>
+        )}
+        <div className="form-stack">
+          <span className="field-label">
+            Dividir com <span className="text-muted-foreground font-normal">opcional · sem limite de pessoas</span>
+          </span>
+          {shareWith.map((person, index) => (
+            <div key={index} className="field-grid">
+              <label>
+                Pessoa {index + 1}
+                <input
+                  value={person}
+                  onChange={(event) =>
+                    setShareWith((current) =>
+                      current.map((name, i) => (i === index ? event.target.value : name)),
+                    )
+                  }
+                  maxLength={120}
+                  placeholder="Nome da pessoa"
+                />
+              </label>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setShareWith((current) => current.filter((_, i) => i !== index))}
+              >
+                Remover
+              </Button>
+            </div>
+          ))}
+          <Button type="button" variant="outline" onClick={() => setShareWith((current) => [...current, ""])}>
+            + Adicionar pessoa
+          </Button>
+        </div>
+        {sharePreview && (
+          <p className="subtle-note" role="status">
+            Divisão igual entre {sharePreview.shares.length} pessoas:{" "}
+            {sharePreview.shares.map((share, index) => (
+              <span key={index}>
+                {index === 0 ? "você" : sharePreview.people[index - 1]} {money(share)}
+                {index < sharePreview.shares.length - 1 ? " · " : ""}
+              </span>
+            ))}
+            . Os valores das outras pessoas ficarão em “A receber”
+            {paymentIsValidCard ? " no mês do vencimento da fatura." : " neste mês."}
           </p>
         )}
         <Button size="lg" type="submit" disabled={busy || p.loading}>
