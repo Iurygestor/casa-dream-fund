@@ -3428,12 +3428,44 @@ h1 {
   outline: 2px solid oklch(0.56 0.22 27);
   outline-offset: 2px;
 }
+
+/* Botão de detalhe da fatura: ao lado da lixeira, sem destaque vermelho */
+.bills-panel .bill-row-with-delete.has-detail {
+  grid-template-columns: minmax(0, 1fr) 40px 40px;
+}
+.bill-detail-button {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  padding: 0;
+  color: var(--muted-foreground);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.bill-detail-button:hover:not(:disabled) {
+  color: var(--foreground);
+  background: var(--muted);
+}
+.bill-detail-button:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
 @media (max-width: 700px) {
   .bills-panel .bill-row-with-delete {
     grid-template-columns: minmax(0, 1fr) 40px;
     padding-right: 9px;
   }
   .bills-panel .bill-row-with-delete .bill-delete-button {
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    border-radius: 9px;
+  }
+  .bills-panel .bill-row-with-delete.has-detail {
+    grid-template-columns: minmax(0, 1fr) 36px 36px;
+  }
+  .bill-detail-button {
     width: 32px;
     height: 32px;
     min-width: 32px;
