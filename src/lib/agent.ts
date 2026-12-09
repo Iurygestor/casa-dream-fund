@@ -61,6 +61,7 @@ export type AgentInput = {
   transactions: Transaction[];
   budgets: { month: string; planned_expenses: Record<string, number> }[];
   invoices: {
+    card_id?: string;
     reference_month: string;
     closing_date: string;
     due_date: string;
@@ -68,6 +69,8 @@ export type AgentInput = {
     paid_amount: number;
     status: string;
   }[];
+  /** Cartões para o `computeReminders` identificar a fatura na cobertura. */
+  creditCards?: { id: string; name: string }[];
   reminders?: Reminder[];
   pendingImported?: ImportedTransaction[];
   rules?: CategorizationRule[];
@@ -100,6 +103,7 @@ export function dailySummary(input: AgentInput): DailySummary {
       budgets: input.budgets,
       transactions: input.transactions,
       creditCardInvoices: input.invoices,
+      creditCards: input.creditCards,
     });
   const spentToday = input.transactions
     .filter((t) => t.type === "despesa" && t.date === today)

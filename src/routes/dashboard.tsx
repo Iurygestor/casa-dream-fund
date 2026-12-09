@@ -45,8 +45,11 @@ import {
   monthExpenses as monthExpensesFor,
   normalizeTransaction,
   parseDecimal,
-  cardInvoiceForMonth,
+  buildMonthBills,
   cardInvoiceTransactions,
+  dueMonthInvoices,
+  referenceMonthForDueMonth,
+  type MonthBill,
 } from "@/lib/finance";
 import { pageHead } from "@/lib/metadata";
 import { toast } from "sonner";
@@ -86,17 +89,7 @@ export const Route = createFileRoute("/dashboard")({
   component: Dashboard,
 });
 
-type Bill = {
-  category: (typeof categories)[number];
-  amount: number;
-  dueDate?: string;
-  /** Nome exibido (descrição da regra); sem ele, mostra a categoria. */
-  label?: string;
-  /** Conta vinda de uma regra recorrente (não do orçamento). */
-  ruleId?: string;
-  /** Conta vinda da fatura de um cartão: uma linha por cartão. */
-  cardId?: string;
-};
+type Bill = MonthBill;
 type BillFilter = "all" | "pending" | "paid";
 const paymentDescription = (category: string, month: string) => BILL_SETTLEMENT_PREFIX + category + " | " + month;
 
@@ -141,37 +134,16 @@ function Dashboard() {
     .filter((item) => item.amount > 0)
     .sort((a, b) => b.amount - a.amount);
   const plannedExpenses = plannedCategories.reduce((sum, item) => sum + item.amount, 0);
-  const monthInvoices = p.creditCardInvoices.filter((invoice) => invoice.reference_month.startsWith(month));
-  const bills: Bill[] = plannedCategories.map((item) => ({ ...item }));
-  // Fatura de cada cartão no mês, uma linha por cartão ("Fatura C6",
-  // "Fatura Nubank"): o maior entre o que a fatura registrada diz (tabela
-  // credit_card_invoices, mantida pela RPC) e o que as compras lançadas no
-  // app somam (fechamento + parcelas). Antes, só a fatura registrada valia
-  // — e quando a RPC não mantinha o total, a compra no cartão simplesmente
-  // não aparecia aqui para dar baixa — e todos os cartões caíam numa única
-  // linha "Fatura C6". Quando o orçamento já tem uma conta com o mesmo nome
-  // exibido, a conta do orçamento cobre (mesma regra das recorrentes).
-  for (const card of p.creditCards) {
-    const label = `Fatura ${card.name}`;
-    if (bills.some((item) => (item.label ?? item.category) === label)) continue;
-    const rowRemaining = monthInvoices
-      .filter((invoice) => invoice.card_id === card.id)
-      .reduce((sum, invoice) => sum + Math.max(0, invoice.total_amount - invoice.paid_amount), 0);
-    const derived = cardInvoiceForMonth(p.transactions, card, month);
-    const amount = Math.max(rowRemaining, derived.total);
-    if (amount <= 0) continue;
-    const rowDue = monthInvoices
-      .filter((invoice) => invoice.card_id === card.id)
-      .map((invoice) => invoice.due_date)
-      .sort()[0];
-    bills.push({
-      category: "Fatura C6",
-      amount,
-      dueDate: rowDue ?? derived.dueDate,
-      label,
-      cardId: card.id,
-    });
-  }
+  // Contas do mês (planejadas + cartões, já fundidas): a fatura do cartão
+  // pertence ao mês do vencimento, e a prevista do orçamento com o mesmo
+  // nome normalizado soma com ela numa linha só (ver `buildMonthBills`).
+  const bills: Bill[] = buildMonthBills({
+    month,
+    planned: plannedCategories,
+    cards: p.creditCards,
+    invoices: p.creditCardInvoices,
+    transactions: p.transactions,
+  });
   // Despesas recorrentes geradas no mês também são contas a pagar: sem
   // isso elas apareciam em "Despesas do mês" mas não havia onde dar baixa.
   // Quando a categoria já está no orçamento, a conta do orçamento cobre —
@@ -260,8 +232,9 @@ function Dashboard() {
         budgets: p.budgets,
         transactions: p.transactions,
         creditCardInvoices: p.creditCardInvoices,
+        creditCards: p.creditCards,
       }),
-    [p.settings, p.budgets, p.transactions, p.creditCardInvoices],
+    [p.settings, p.budgets, p.transactions, p.creditCardInvoices, p.creditCards],
   );
   const storageUserId = p.user?.id ?? "guest";
   const [dismissed, setDismissed] = useState<string[]>([]);
@@ -280,9 +253,10 @@ function Dashboard() {
         transactions: p.transactions,
         budgets: p.budgets,
         invoices: p.creditCardInvoices,
+        creditCards: p.creditCards,
         reminders,
       }),
-    [p.settings, p.transactions, p.budgets, p.creditCardInvoices, reminders],
+    [p.settings, p.transactions, p.budgets, p.creditCardInvoices, p.creditCards, reminders],
   );
 
   const recommendations = useMemo(() => {
@@ -644,6 +618,11 @@ function Dashboard() {
                 const transaction = paidSettlementFor(bill);
                 const paid = !!transaction;
                 const isBusy = busyBill === billKey(bill) || bulkBusy;
+                // Linha fundida: mostra o desdobramento (prevista + fatura).
+                const breakdown =
+                  bill.plannedAmount !== undefined && bill.cardAmount !== undefined
+                    ? ` · prevista ${money(bill.plannedAmount)} + fatura ${money(bill.cardAmount)}`
+                    : "";
                 return (
                   <div
                     className={`bill-row-with-delete ${paid ? "has-delete" : ""}`}
@@ -660,7 +639,7 @@ function Dashboard() {
                       <span className="bill-check">{isBusy ? <span className="bill-spinner" /> : paid ? <Check size={17} /> : <Circle size={21} />}</span>
                       <span className="bill-main">
                         <strong>{bill.label ?? bill.category}</strong>
-                        <span>{paid && transaction ? `Pago em ${dateValue(transaction.date).toLocaleDateString("pt-BR")}` : bill.dueDate ? `Vencimento ${dateValue(bill.dueDate).toLocaleDateString("pt-BR")}` : "Vencimento não informado"}</span>
+                        <span>{paid && transaction ? `Pago em ${dateValue(transaction.date).toLocaleDateString("pt-BR")}${breakdown}` : bill.dueDate ? `Vencimento ${dateValue(bill.dueDate).toLocaleDateString("pt-BR")}${breakdown}` : `Vencimento não informado${breakdown}`}</span>
                       </span>
                       <span className={`bill-status ${paid ? "paid" : "pending"}`}>{paid ? "Pago" : "A pagar"}</span>
                       <strong className="bill-amount">{money(bill.amount)}</strong>
@@ -932,9 +911,14 @@ function Dashboard() {
             const cardNote = deletingBill.cardId
               ? " As compras no cartão que compõem esta fatura neste mês serão excluídas junto — uma compra parcelada sai por inteiro, com todas as parcelas."
               : "";
+            // Linha fundida: a prevista do orçamento sai junto, senão ela
+            // reapareceria sozinha no mês.
+            const plannedNote = deletingBill.plannedCategory
+              ? ` A categoria “${deletingBill.plannedCategory}” também será removida do orçamento de ${monthName(month)}.`
+              : "";
             return isPlanned
               ? `A categoria “${displayName}” será removida do orçamento de ${monthName(month)}.${paidNote} Esta ação não pode ser desfeita.`
-              : `A fatura “${displayName}” de ${monthName(month)} será excluída.${cardNote}${paidNote} Esta ação não pode ser desfeita.`;
+              : `A fatura “${displayName}” de ${monthName(month)} será excluída.${cardNote}${plannedNote}${paidNote} Esta ação não pode ser desfeita.`;
           })()}
           label="Excluir despesa"
           onConfirm={async () => {
@@ -952,20 +936,30 @@ function Dashboard() {
               // refetch; e quando não havia fatura registrada, a exclusão
               // não apagava nada e fechava em silêncio.
               const card = p.creditCards.find((item) => item.id === deletingBill.cardId);
-              const cardInvoices = monthInvoices.filter(
+              // Mesmo mês de referência e mesmo filtro por vencimento da
+              // montagem das contas: sem isso a exclusão voltaria a não
+              // achar nada (ou a apagar o mês errado) depois da mudança
+              // para o mês do vencimento.
+              const reference = card ? referenceMonthForDueMonth(month, card) : month;
+              const cardInvoices = dueMonthInvoices(p.creditCardInvoices, month).filter(
                 (item) => item.card_id === deletingBill.cardId,
               );
-              const purchases = card ? cardInvoiceTransactions(p.transactions, card, month) : [];
+              const purchases = card ? cardInvoiceTransactions(p.transactions, card, reference) : [];
               const purchaseIds = purchases
                 .map((item) => item.id)
                 .filter((id) => id !== payment?.id);
-              if (cardInvoices.length === 0 && purchaseIds.length === 0 && !payment) {
+              if (cardInvoices.length === 0 && purchaseIds.length === 0 && !payment && !deletingBill.plannedCategory) {
                 toast.info("Não há fatura registrada nem compras neste mês para excluir.");
               } else {
                 for (const invoice of cardInvoices)
                   await p.removeInvoice(invoice.id, { silent: true });
                 for (const id of purchaseIds) await p.remove(id, { silent: true });
                 if (payment) await p.remove(payment.id, { silent: true });
+                // Linha fundida: a prevista some junto, senão ela
+                // reapareceria sozinha no mês.
+                if (deletingBill.plannedCategory) {
+                  await p.removeBudgetCategory(month, deletingBill.plannedCategory);
+                }
                 toast.success("Fatura excluída.");
               }
             } else if (isPlanned) {
@@ -978,7 +972,7 @@ function Dashboard() {
               // Conta vinda da fatura do cartão (ex.: "Fatura C6"): não
               // existe no orçamento — exclui as faturas do mês (e a baixa,
               // se houver) em vez de procurar a categoria no orçamento.
-              for (const invoice of monthInvoices) await p.removeInvoice(invoice.id);
+              for (const invoice of dueMonthInvoices(p.creditCardInvoices, month)) await p.removeInvoice(invoice.id);
               if (payment) await p.remove(payment.id);
             }
             setDeletingBill(null);
