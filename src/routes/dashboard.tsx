@@ -104,6 +104,44 @@ type Bill = MonthBill;
 type BillFilter = "all" | "pending" | "paid";
 const paymentDescription = (category: string, month: string) => BILL_SETTLEMENT_PREFIX + category + " | " + month;
 
+/**
+ * Aviso da exclusão em cascata de despesa compartilhada: os a receber
+ * vinculados à despesa saem junto (a exclusão é no provider). Texto vazio
+ * quando não há nenhum — o diálogo então fica igual ao do PR #32.
+ * O mês exibido é o mês do vencimento da fatura (#31): as compras que a
+ * compõem são as do mês de referência correspondente, pela mesma regra da
+ * montagem das contas (`referenceMonthForDueMonth`).
+ * Fica fora do diálogo (e não dentro do texto do #32) de propósito: o
+ * texto do #32 não é tocado, só o fechamento da descrição recebe o aviso.
+ */
+function linkedReceivablesNote(
+  transactions: Transaction[],
+  creditCards: { id: string; closing_day: number; due_day: number }[],
+  bill: Bill | null,
+  month: string,
+): string {
+  if (!bill) return "";
+  const linked: Transaction[] = [];
+  if (bill.cardId) {
+    const card = creditCards.find((item) => item.id === bill.cardId);
+    if (card) {
+      const reference = referenceMonthForDueMonth(month, card);
+      for (const purchase of cardInvoiceTransactions(transactions, card, reference)) {
+        linked.push(...findLinkedReceivables(transactions, purchase.id));
+      }
+    }
+  } else {
+    for (const expense of transactions) {
+      if (expense.type === "despesa" && expense.category === bill.category && expense.date.slice(0, 7) === month) {
+        linked.push(...findLinkedReceivables(transactions, expense.id));
+      }
+    }
+  }
+  return linked.length > 0
+    ? ` Também serão excluídos os a receber vinculados a esta despesa (${money(linked.reduce((sum, t) => sum + t.amount, 0))}).`
+    : "";
+}
+
 function Dashboard() {
   const p = usePlan(),
     search = Route.useSearch(),
@@ -1037,37 +1075,15 @@ function Dashboard() {
             const plannedNote = deletingBill.plannedCategory
               ? ` A categoria “${deletingBill.plannedCategory}” também será removida do orçamento de ${monthName(month)}.`
               : "";
-            // Despesa compartilhada: avisa que os a receber vinculados a
-            // esta despesa saem junto (a exclusão em cascata é no provider).
-            // O mês exibido é o mês do vencimento da fatura (#31): as
-            // compras que a compõem são as do mês de referência
-            // correspondente, pela mesma regra da montagem das contas.
-            const linkedReceivables = (() => {
-              const linked: Transaction[] = [];
-              if (deletingBill.cardId) {
-                const card = p.creditCards.find((item) => item.id === deletingBill.cardId);
-                if (card) {
-                  const reference = referenceMonthForDueMonth(month, card);
-                  for (const purchase of cardInvoiceTransactions(p.transactions, card, reference)) {
-                    linked.push(...findLinkedReceivables(p.transactions, purchase.id));
-                  }
-                }
-              } else {
-                for (const expense of p.transactions) {
-                  if (expense.type === "despesa" && expense.category === deletingBill.category && expense.date.slice(0, 7) === month) {
-                    linked.push(...findLinkedReceivables(p.transactions, expense.id));
-                  }
-                }
-              }
-              return linked;
-            })();
-            const linkedNote = linkedReceivables.length > 0
-              ? ` Também serão excluídos os a receber vinculados a esta despesa (${money(linkedReceivables.reduce((sum, t) => sum + t.amount, 0))}).`
-              : "";
             return isPlanned
-              ? `A categoria “${displayName}” será removida do orçamento de ${monthName(month)}.${paidNote}${linkedNote} Esta ação não pode ser desfeita.`
-              : `A fatura “${displayName}” de ${monthName(month)} será excluída.${cardNote}${plannedNote}${paidNote}${linkedNote} Esta ação não pode ser desfeita.`;
-          })()}
+              ? `A categoria “${displayName}” será removida do orçamento de ${monthName(month)}.${paidNote} Esta ação não pode ser desfeita.`
+              : `A fatura “${displayName}” de ${monthName(month)} será excluída.${cardNote}${plannedNote}${paidNote} Esta ação não pode ser desfeita.`;
+          })().replace(
+            // Despesa compartilhada: o aviso dos a receber vinculados entra
+            // antes do "não pode ser desfeita" (vazio quando não há nenhum).
+            " Esta ação não pode ser desfeita.",
+            `${linkedReceivablesNote(p.transactions, p.creditCards, deletingBill, month)} Esta ação não pode ser desfeita.`,
+          )}
           label="Excluir despesa"
           onConfirm={async () => {
             if (!deletingBill) return;
