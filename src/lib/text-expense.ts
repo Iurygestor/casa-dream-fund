@@ -38,6 +38,8 @@ export type ParsedExpense = {
   /** Nome do cartão citado que não existe (ou "" quando não há cartão). */
   cardNotFound: string | null;
   missingAmount: boolean;
+  /** Nome de quem divide a despesa com o usuário ("dividido com <nome>"). */
+  shareWith?: string;
 };
 
 function normalize(text: string): string {
@@ -74,7 +76,23 @@ function extractInstallments(normalized: string): number | null {
 }
 
 function mentionsInstallments(normalized: string): boolean {
-  return /\bparcelad[oa]s?\b/.test(normalized) || /\bdividid[oa]s?\b/.test(normalized);
+  // "dividido com <nome>" não é parcelamento: não pode virar pergunta
+  // de parcelas no chat.
+  const withoutShare = normalized.replace(/dividid[oa]s?\s+com\b/g, " ");
+  return /\bparcelad[oa]s?\b/.test(withoutShare) || /\bdividid[oa]s?\b/.test(withoutShare);
+}
+
+/** Extrai "dividido/dividir com <nome>" e devolve o nome com a inicial maiúscula. */
+function extractShareWith(text: string): string | null {
+  const match = text.match(/(?:dividid[oa]s?|dividir)\s+com\s+(?:a\s+|o\s+)?([a-zà-ú]+)/i);
+  if (!match?.[1]) return null;
+  const name = match[1].trim();
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+/** Remove o trecho "dividido com <nome>" da descrição salva. */
+function stripShareWith(text: string): string {
+  return text.replace(/(?:dividid[oa]s?|dividir)\s+com\s+(?:a\s+|o\s+)?[a-zà-ú]+/i, " ");
 }
 
 /** Remove os trechos de parcelas para o número deles não virar valor. */
@@ -191,6 +209,7 @@ export function parseExpenseText(text: string, cards: ExpenseCard[]): ParsedExpe
   const installments = extractInstallments(searchText);
   const needsInstallments = installments === null && mentionsInstallments(normalized);
   const amount = extractAmount(searchText);
+  const shareWith = isIncome ? null : extractShareWith(text);
   const detected = isIncome
     ? { payment: null, cardAmbiguous: false, cardNotFound: null }
     : detectPayment(normalized, cards);
@@ -201,13 +220,14 @@ export function parseExpenseText(text: string, cards: ExpenseCard[]): ParsedExpe
   return {
     amount,
     type: isIncome ? "recebimento" : "despesa",
-    description: cleanDescription(text),
+    description: cleanDescription(stripShareWith(text)),
     payment,
     installments: installments ?? 1,
     needsInstallments,
     cardAmbiguous: detected.cardAmbiguous,
     cardNotFound: detected.cardNotFound,
     missingAmount: amount === null,
+    ...(shareWith ? { shareWith } : {}),
   };
 }
 
@@ -240,6 +260,9 @@ export function describeParsedExpense(parsed: ParsedExpense, cards: ExpenseCard[
     parts.push(payment.method === "pix" ? "Pix" : payment.method === "debito" ? "Débito" : "Dinheiro");
   } else {
     parts.push("sem forma de pagamento");
+  }
+  if (parsed.shareWith) {
+    parts.push(`dividido com ${parsed.shareWith}`);
   }
   return parts.join(" · ");
 }

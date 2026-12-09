@@ -11,6 +11,11 @@ import {
   bonusEntries,
   backupSchema,
   paymentInsertFields,
+  splitExpense,
+  sharedReceivableDate,
+  sharedReceivableDescription,
+  findLinkedReceivables,
+  money,
   type Settings,
   type Transaction,
   type TransactionPayment,
@@ -68,6 +73,12 @@ type PlanContext = {
     t: Omit<Transaction, "id">,
     bonus: boolean,
     payment?: TransactionPayment,
+  ) => Promise<boolean>;
+  /** Lança uma despesa dividida 50/50 e cria o a receber da outra pessoa. */
+  addSharedExpense: (
+    expense: Omit<Transaction, "id">,
+    payment: TransactionPayment | undefined,
+    shareWith: string,
   ) => Promise<boolean>;
   remove: (id: string, options?: { silent?: boolean }) => Promise<void>;
   removeInvoice: (id: string, options?: { silent?: boolean }) => Promise<void>;
@@ -230,6 +241,45 @@ export function PlanProvider({ children }: { children: ReactNode }) {
   const invalidate = async () => {
     await client.invalidateQueries({ queryKey: ["house-plan"] });
   };
+  /**
+   * Insere um lançamento e, se for compra no cartão, gera as parcelas via
+   * RPC — com rollback próprio (apaga o que inseriu) se a RPC falhar.
+   * Devolve o id inserido (ou `null` quando o banco não o devolveu).
+   */
+  const insertTransactionRow = async (
+    account: { id: string },
+    entry: Omit<Transaction, "id">,
+    payment: TransactionPayment | undefined,
+  ): Promise<string | null> => {
+    const parsed = transactionSchema.parse(entry);
+    if (
+      payment?.method === "credit_card" &&
+      !creditCardIsValid(payment, query.data?.creditCards ?? [])
+    ) {
+      throw new Error("Cartão ou forma de pagamento inválida.");
+    }
+    const { id: _id, ...row } = parsed;
+    const { data, error } = await liveClient(supabase)
+      .from("transactions")
+      .insert({ ...row, user_id: account.id, ...(payment ? paymentInsertFields(payment) : {}) })
+      .select("id");
+    if (error) throw error;
+    const insertedId = data?.[0]?.id ?? null;
+    if (payment?.method === "credit_card") {
+      if (!insertedId) throw new Error("Não foi possível identificar o lançamento salvo.");
+      const { error: installmentError } = await liveClient(supabase).rpc(
+        "generate_credit_card_installments",
+        { p_transaction_id: insertedId },
+      );
+      if (installmentError) throw installmentError;
+    }
+    return insertedId;
+  };
+
+  const rollbackTransactionRow = async (account: { id: string }, insertedId: string) => {
+    await supabase.from("transactions").delete().eq("user_id", account.id).eq("id", insertedId);
+  };
+
   const add = async (
     t: Omit<Transaction, "id">,
     bonus: boolean,
@@ -243,32 +293,14 @@ export function PlanProvider({ children }: { children: ReactNode }) {
       if (payment && parsed.type !== "despesa") {
         throw new Error("Forma de pagamento só vale para despesa.");
       }
-      if (
-        payment?.method === "credit_card" &&
-        !creditCardIsValid(payment, query.data?.creditCards ?? [])
-      ) {
-        throw new Error("Cartão ou forma de pagamento inválida.");
-      }
-      const entries = (payment ? [parsed] : bonusEntries(parsed, bonus)).map(
-        ({ id: _id, ...entry }) => ({
-          ...entry,
-          user_id: account.id,
-          ...(payment ? paymentInsertFields(payment) : {}),
-        }),
-      );
-      const { data, error } = await liveClient(supabase)
-        .from("transactions")
-        .insert(entries)
-        .select("id");
-      if (error) throw error;
-      if (payment?.method === "credit_card") {
-        insertedId = data?.[0]?.id ?? null;
-        if (!insertedId) throw new Error("Não foi possível identificar o lançamento salvo.");
-        const { error: installmentError } = await liveClient(supabase).rpc(
-          "generate_credit_card_installments",
-          { p_transaction_id: insertedId },
+      if (payment) {
+        insertedId = await insertTransactionRow(account, parsed, payment);
+      } else {
+        const entries = bonusEntries(parsed, bonus).map(
+          ({ id: _id, ...entry }) => ({ ...entry, user_id: account.id }),
         );
-        if (installmentError) throw installmentError;
+        const { error } = await liveClient(supabase).from("transactions").insert(entries);
+        if (error) throw error;
       }
       await invalidate();
       toast.success(
@@ -280,9 +312,67 @@ export function PlanProvider({ children }: { children: ReactNode }) {
       return true;
     } catch (error) {
       if (insertedId) {
-        await supabase.from("transactions").delete().eq("user_id", account.id).eq("id", insertedId);
+        await rollbackTransactionRow(account, insertedId);
       }
       console.error("Erro ao salvar lançamento:", error);
+      toast.error(error instanceof Error ? error.message : "Não foi possível salvar. Tente novamente.");
+      return false;
+    }
+  };
+
+  /**
+   * Despesa compartilhada: divide 50/50, salva a despesa com a parte do
+   * usuário e cria o a receber da outra pessoa, vinculado à despesa.
+   * Pix/débito/dinheiro → a receber no mês atual; cartão → no mês do
+   * vencimento da fatura. Se qualquer passo falhar, desfaz o que salvou.
+   */
+  const addSharedExpense = async (
+    expense: Omit<Transaction, "id">,
+    payment: TransactionPayment | undefined,
+    shareWith: string,
+  ) => {
+    const account = requireUser();
+    if (!account) return false;
+    const person = shareWith.trim();
+    if (!person) {
+      toast.error("Informe com quem você dividiu a despesa.");
+      return false;
+    }
+    if (expense.type !== "despesa") {
+      toast.error("Só dá para dividir uma despesa.");
+      return false;
+    }
+    let expenseId: string | null = null;
+    let receivableId: string | null = null;
+    try {
+      const { mine, other } = splitExpense(expense.amount);
+      if (mine <= 0 || other <= 0) {
+        toast.error("Valor muito pequeno para dividir em dois.");
+        return false;
+      }
+      expenseId = await insertTransactionRow(account, { ...expense, amount: mine }, payment);
+      if (!expenseId) throw new Error("Não foi possível identificar o lançamento salvo.");
+      const card =
+        payment?.method === "credit_card"
+          ? query.data?.creditCards.find((c) => c.id === payment.cardId)
+          : undefined;
+      receivableId = await insertTransactionRow(account, {
+        date: sharedReceivableDate(expense.date, payment, card),
+        type: "recebimento",
+        amount: other,
+        category: null,
+        description: sharedReceivableDescription(person, expense.description, expenseId),
+      }, undefined);
+      await invalidate();
+      toast.success(
+        `Despesa dividida: você ${money(mine)} e ${person} ${money(other)} — a receber criado para ${money(other)}.`,
+      );
+      logAnalyticsEvent(account.id, "first_transaction");
+      return true;
+    } catch (error) {
+      if (receivableId) await rollbackTransactionRow(account, receivableId);
+      if (expenseId) await rollbackTransactionRow(account, expenseId);
+      console.error("Erro ao salvar despesa dividida:", error);
       toast.error(error instanceof Error ? error.message : "Não foi possível salvar. Tente novamente.");
       return false;
     }
@@ -297,6 +387,18 @@ export function PlanProvider({ children }: { children: ReactNode }) {
         .eq("user_id", account.id)
         .eq("id", id);
       if (error) throw error;
+      // Despesa compartilhada: apaga também os a receber vinculados a ela.
+      // Best-effort: se um a receber não apagar, a despesa já foi excluída
+      // e o usuário pode remover o a receber manualmente.
+      const linked = findLinkedReceivables(query.data?.transactions ?? [], id);
+      for (const receivable of linked) {
+        const { error: linkedError } = await supabase
+          .from("transactions")
+          .delete()
+          .eq("user_id", account.id)
+          .eq("id", receivable.id);
+        if (linkedError) console.error("Não foi possível excluir o a receber vinculado:", linkedError);
+      }
       await invalidate();
       // silent: usado pela exclusão da fatura em "Contas do mês", que apaga
       // várias compras de uma vez e mostra um único toast no final.
@@ -571,6 +673,7 @@ export function PlanProvider({ children }: { children: ReactNode }) {
           void query.refetch();
         },
         add,
+        addSharedExpense,
         remove,
         removeInvoice,
         updateTransaction,
