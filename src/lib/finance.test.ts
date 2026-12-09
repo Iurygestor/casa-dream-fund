@@ -19,6 +19,13 @@ import {
   normalizeInvoiceKey,
   referenceMonthForDueMonth,
   buildMonthBills,
+  cardInvoicePurchaseDetails,
+  invoiceDetailForBill,
+  invoiceDetailCsv,
+  invoiceDetailWhatsAppText,
+  groupReceivablesBySource,
+  receivablesWhatsAppText,
+  money,
 } from "./finance";
 import type { Transaction } from "./finance";
 const s = {
@@ -455,5 +462,126 @@ describe("Fatura no mês do vencimento e fusão com a prevista", () => {
     expect(bills[0]?.cardId).toBeUndefined();
     expect(bills[1]?.label).toBe("Fatura Nubank crédito");
     expect(bills[1]?.amount).toBe(100);
+  });
+});
+
+describe("Detalhe da fatura, CSV e WhatsApp", () => {
+  const card = { id: "card-c6", name: "Cartão c6 crédito", closing_day: 31, due_day: 11 };
+  const purchase = (over: Partial<Transaction>): Transaction => ({
+    id: "00000000-0000-4000-8000-000000000001",
+    date: "2026-12-09",
+    type: "despesa",
+    amount: 100,
+    category: "Outros",
+    description: "Mercado",
+    payment_method: "credit_card",
+    credit_card_id: "card-c6",
+    installments_total: 1,
+    ...over,
+  });
+  const liveInvoices = [
+    { card_id: "card-c6", due_date: "2027-01-11", total_amount: 100, paid_amount: 0 },
+  ];
+  const liveDetail = () => {
+    const bills = buildMonthBills({
+      month: "2027-01",
+      planned: [{ category: "Fatura C6", amount: 698.16 }],
+      cards: [card],
+      invoices: liveInvoices,
+      transactions: [purchase({})],
+    });
+    const bill = bills[0];
+    if (!bill) throw new Error("linha fundida não montada");
+    const detail = invoiceDetailForBill({
+      bill,
+      month: "2027-01",
+      cards: [card],
+      invoices: liveInvoices,
+      transactions: [purchase({})],
+    });
+    if (!detail) throw new Error("detalhe não montado");
+    return detail;
+  };
+
+  it("lista as compras com o número da parcela do mês", () => {
+    const parcelada = purchase({
+      id: "00000000-0000-4000-8000-000000000002",
+      date: "2026-12-06",
+      amount: 300,
+      description: "Geladeira",
+      installments_total: 3,
+    });
+    const details = cardInvoicePurchaseDetails([parcelada], card, "2027-01");
+    expect(details).toHaveLength(1);
+    expect(details[0]?.installmentNumber).toBe(2);
+    expect(details[0]?.installmentsTotal).toBe(3);
+    expect(details[0]?.installmentAmount).toBe(100);
+  });
+
+  it("monta o detalhe da linha fundida (caso ao vivo)", () => {
+    const detail = liveDetail();
+    expect(detail.label).toBe("Fatura C6");
+    expect(detail.total).toBeCloseTo(798.16);
+    expect(detail.dueDate).toBe("2027-01-11");
+    expect(detail.planned).toEqual({ category: "Fatura C6", amount: 698.16 });
+    expect(detail.purchasesTotal).toBe(100);
+    expect(detail.registeredTotal).toBe(100);
+    expect(detail.purchases).toHaveLength(1);
+    expect(detail.purchases[0]?.transaction.description).toBe("Mercado");
+    expect(detail.purchases[0]?.installmentNumber).toBe(1);
+  });
+
+  it("exporta o detalhe em CSV com as linhas somando o total", () => {
+    expect(invoiceDetailCsv(liveDetail())).toBe(
+      "\uFEFFtipo;descricao;data;valor\r\n" +
+        "prevista;Prevista no orçamento (Fatura C6);;698.16\r\n" +
+        "compra;Mercado;2026-12-09;100\r\n" +
+        "total;Fatura C6;;798.16",
+    );
+  });
+
+  it("monta o texto da fatura para o WhatsApp", () => {
+    expect(invoiceDetailWhatsAppText(liveDetail())).toBe(
+      [
+        "Fatura C6 — janeiro de 2027",
+        `Total: ${money(798.16)} · Vencimento 11/01/2027`,
+        "",
+        `Prevista no orçamento: ${money(698.16)}`,
+        `Compras no cartão (${money(100)}):`,
+        `• Mercado — 09/12/2026 — ${money(100)}`,
+      ].join("\n"),
+    );
+  });
+
+  it("agrupa os a receber por pessoa e monta a mensagem de cobrança", () => {
+    const receivable = (over: Partial<Transaction>): Transaction => ({
+      id: "00000000-0000-4000-8000-000000000001",
+      date: "2026-12-09",
+      type: "recebimento",
+      amount: 33.3,
+      category: null,
+      description: "[A RECEBER] Fonte: Mari | SIM dezembro",
+      ...over,
+    });
+    const rows = [
+      receivable({}),
+      receivable({
+        id: "00000000-0000-4000-8000-000000000002",
+        description: "[A RECEBER] Fonte: Mãe | SIM dezembro",
+      }),
+    ];
+    const groups = groupReceivablesBySource(rows);
+    expect(groups.map((g) => g.source)).toEqual(["Mari", "Mãe"]);
+    expect(groups[0]?.total).toBe(33.3);
+    expect(receivablesWhatsAppText({ month: "2026-12", receivables: rows })).toBe(
+      [
+        "A receber — dezembro de 2026",
+        `Mari — ${money(33.3)}`,
+        `• SIM dezembro — ${money(33.3)} (previsto para 09/12/2026)`,
+        `Mãe — ${money(33.3)}`,
+        `• SIM dezembro — ${money(33.3)} (previsto para 09/12/2026)`,
+        `Total a receber: ${money(66.6)}`,
+      ].join("\n"),
+    );
   });
 });

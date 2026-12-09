@@ -16,6 +16,9 @@ import {
   Trash2,
   Pencil,
   BellRing,
+  ReceiptText,
+  Download,
+  MessageCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -49,7 +52,13 @@ import {
   cardInvoiceTransactions,
   dueMonthInvoices,
   referenceMonthForDueMonth,
+  invoiceDetailForBill,
+  invoiceDetailCsv,
+  invoiceDetailWhatsAppText,
+  receivablesWhatsAppText,
+  normalizeInvoiceKey,
   type MonthBill,
+  type InvoiceDetail,
 } from "@/lib/finance";
 import { pageHead } from "@/lib/metadata";
 import { toast } from "sonner";
@@ -118,6 +127,7 @@ function Dashboard() {
     setEditCategory(transaction.category ?? "Outros");
   };
   const [deletingBill, setDeletingBill] = useState<Bill | null>(null);
+  const [detailBill, setDetailBill] = useState<Bill | null>(null);
   const [deletingReceivable, setDeletingReceivable] = useState<string | null>(null);
   const [recurringRules, setRecurringRules] = useState<RecurringRule[]>([]);
   useEffect(() => {
@@ -466,6 +476,47 @@ function Dashboard() {
     }
   };
 
+  // Detalhe da fatura em Contas do mês: prevista + compras + registrada.
+  const detail: InvoiceDetail | null = detailBill
+    ? invoiceDetailForBill({
+        bill: detailBill,
+        month,
+        cards: p.creditCards,
+        invoices: p.creditCardInvoices,
+        transactions: p.transactions,
+      })
+    : null;
+
+  const downloadDetailCsv = (invoiceDetail: InvoiceDetail) => {
+    const blob = new Blob([invoiceDetailCsv(invoiceDetail)], {
+      type: "text/csv;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `fatura-${normalizeInvoiceKey(invoiceDetail.label)}-${invoiceDetail.month}.csv`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const shareDetailWhatsApp = (invoiceDetail: InvoiceDetail) => {
+    window.open(
+      `https://wa.me/?text=${encodeURIComponent(invoiceDetailWhatsAppText(invoiceDetail))}`,
+      "_blank",
+      "noopener,noreferrer",
+    );
+  };
+
+  const shareReceivablesWhatsApp = () => {
+    window.open(
+      `https://wa.me/?text=${encodeURIComponent(receivablesWhatsAppText({ month, receivables }))}`,
+      "_blank",
+      "noopener,noreferrer",
+    );
+  };
+
   return (
     <>
       <PageHeading
@@ -625,7 +676,7 @@ function Dashboard() {
                     : "";
                 return (
                   <div
-                    className={`bill-row-with-delete ${paid ? "has-delete" : ""}`}
+                    className={`bill-row-with-delete ${paid ? "has-delete" : ""}${bill.cardId ? " has-detail" : ""}`}
                     key={bill.cardId ?? bill.ruleId ?? bill.category}
                   >
                     <button
@@ -665,6 +716,20 @@ function Dashboard() {
                       >
                       <Trash2 size={16} />
                     </Button>
+                    )}
+                    {bill.cardId && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="bill-detail-button"
+                        title="Ver detalhe da fatura"
+                        aria-label={`Ver detalhe de ${bill.label ?? bill.category}`}
+                        onClick={() => setDetailBill(bill)}
+                        disabled={isBusy}
+                      >
+                        <ReceiptText size={16} />
+                      </Button>
                     )}
                   </div>
                 );
@@ -708,7 +773,7 @@ function Dashboard() {
             ) : (
               <div className="receivable-empty">Nenhuma conta a receber cadastrada para este mês.</div>
             )}
-            <div className="receivable-footer"><span>Entradas pendentes não entram no saldo até serem recebidas.</span><Link to="/lancar" search={{ type: "recebimento", receivable: true }}>Adicionar a receber <ArrowUpRight size={13} /></Link></div>
+            <div className="receivable-footer"><span>Entradas pendentes não entram no saldo até serem recebidas.</span><Link to="/lancar" search={{ type: "recebimento", receivable: true }}>Adicionar a receber <ArrowUpRight size={13} /></Link>{receivables.length > 0 && (<Button size="sm" variant="outline" onClick={shareReceivablesWhatsApp}><MessageCircle size={15} /> Compartilhar no WhatsApp</Button>)}</div>
           </div>
           {bills.length > 0 && (
             <div className="bill-actions">
@@ -858,6 +923,60 @@ function Dashboard() {
               <Button type="submit" disabled={savingEdit}>{savingEdit ? "Salvando…" : "Salvar alterações"}</Button>
             </div>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={detailBill !== null} onOpenChange={(open) => { if (!open) setDetailBill(null); }}>
+        <DialogContent className="invoice-detail-dialog">
+          <DialogTitle>{detailBill ? `Detalhe — ${detailBill.label ?? detailBill.category}` : "Detalhe da fatura"}</DialogTitle>
+          <DialogDescription>
+            {detail
+              ? `Composição da fatura de ${monthName(month)} — o que é previsto e o que veio das compras.`
+              : "Não foi possível montar o detalhe desta fatura."}
+          </DialogDescription>
+          {detail && (
+            <div className="form-stack">
+              <div className="budget-line total">
+                <span>Total · {detail.dueDate ? `vencimento ${dateValue(detail.dueDate).toLocaleDateString("pt-BR")}` : "sem vencimento"}</span>
+                <strong>{money(detail.total)}</strong>
+              </div>
+              {detail.planned && (
+                <div className="budget-line">
+                  <span>Prevista no orçamento ({detail.planned.category})</span>
+                  <strong>{money(detail.planned.amount)}</strong>
+                </div>
+              )}
+              {detail.purchases.length > 0 && (
+                <>
+                  <p className="subtle-note">Compras no cartão ({money(detail.purchasesTotal)})</p>
+                  {detail.purchases.map((item) => (
+                    <div className="budget-line" key={item.transaction.id}>
+                      <span>
+                        {item.transaction.description || item.transaction.category || "Compra"}
+                        {item.installmentsTotal > 1 ? ` — parcela ${item.installmentNumber}/${item.installmentsTotal}` : ""}
+                        {` · ${dateValue(item.transaction.date).toLocaleDateString("pt-BR")}`}
+                      </span>
+                      <strong>{money(item.installmentAmount)}</strong>
+                    </div>
+                  ))}
+                </>
+              )}
+              {detail.registeredTotal > detail.purchasesTotal && (
+                <div className="budget-line">
+                  <span>Fatura registrada (difere das compras lançadas no app)</span>
+                  <strong>{money(detail.registeredTotal)}</strong>
+                </div>
+              )}
+              <div className="income-edit-actions">
+                <Button type="button" variant="outline" onClick={() => downloadDetailCsv(detail)}>
+                  <Download size={15} /> Exportar CSV
+                </Button>
+                <Button type="button" onClick={() => shareDetailWhatsApp(detail)}>
+                  <MessageCircle size={15} /> Compartilhar no WhatsApp
+                </Button>
+              </div>
+            </div>
+          )}
         </DialogContent>
       </Dialog>
 
