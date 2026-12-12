@@ -14,6 +14,7 @@ import {
   LogOut,
   ShieldCheck,
   FileText,
+  MessageCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { usePlan } from "@/components/plan/provider";
@@ -48,6 +49,7 @@ import {
   setAnalyticsEnabled,
   loadAnalyticsEvents,
 } from "@/lib/analytics";
+import { whatsappContactUrl } from "@/lib/contact";
 import { toast } from "sonner";
 export const Route = createFileRoute("/ajustes")({
   head: () =>
@@ -244,6 +246,30 @@ function PlanSection() {
       <p className="subtle-note">
         <Link to="/termos">Termos de uso</Link> · <Link to="/privacidade">Política de privacidade</Link>
       </p>
+    </section>
+  );
+}
+
+/** Contato discreto: WhatsApp com mensagem pré-preenchida (número em @/lib/contact). */
+function ContactSection() {
+  return (
+    <section className="panel settings-panel">
+      <h2>
+        <MessageCircle size={17} />
+        Contato
+      </h2>
+      <div className="settings-action">
+        <MessageCircle size={19} />
+        <div>
+          <strong>Falar no WhatsApp</strong>
+          <p>Dúvida, sugestão ou problema no Grana? Chama no WhatsApp.</p>
+        </div>
+        <Button variant="outline" size="sm" asChild>
+          <a href={whatsappContactUrl()} target="_blank" rel="noopener noreferrer">
+            Falar no WhatsApp
+          </a>
+        </Button>
+      </div>
     </section>
   );
 }
@@ -567,6 +593,7 @@ function SettingsForm() {
           </section>
           <StatementImportSection />
           <PlanSection />
+          <ContactSection />
           <MetricsSection />
           <section className="panel settings-panel">
             <h2>
