@@ -186,7 +186,7 @@ export function TextExpenseChat({ full = false }: { full?: boolean }) {
               description: parsed.description,
             },
             parsed.payment ?? undefined,
-            parsed.shareWith,
+            [parsed.shareWith],
           )
         : await p.add(
             {

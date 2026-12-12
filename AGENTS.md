@@ -35,3 +35,4 @@ use the editor.
 - Keep one auth-state subscriber in the root provider; clear user-scoped query data on sign-out and refetch on identity changes.
 - Restore financial backups through a security-invoker database function so replacing settings and transactions is atomic and respects RLS.
 - Use manifest-only installation with no app-shell service worker because offline use was not requested.
+- Validate optional card digits with the client-safe credit-card module and store empty input as NULL, matching the database constraint.

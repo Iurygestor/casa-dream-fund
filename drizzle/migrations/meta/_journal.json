@@ -15,6 +15,13 @@
       "when": 1795787383939,
       "tag": "0001_create_user_profiles",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797115458991,
+      "tag": "0002_make_card_last_four_optional",
+      "breakpoints": true
     }
   ]
 }

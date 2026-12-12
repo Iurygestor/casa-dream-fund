@@ -126,7 +126,7 @@ export type Database = {
           id: string
           institution: string
           is_active: boolean
-          last_four_digits: string
+          last_four_digits: string | null
           name: string
           updated_at: string
           user_id: string
@@ -140,7 +140,7 @@ export type Database = {
           id?: string
           institution: string
           is_active?: boolean
-          last_four_digits: string
+          last_four_digits?: string | null
           name: string
           updated_at?: string
           user_id?: string
@@ -153,7 +153,7 @@ export type Database = {
           id?: string
           institution?: string
           is_active?: boolean
-          last_four_digits?: string
+          last_four_digits?: string | null
           name?: string
           updated_at?: string
           user_id?: string
