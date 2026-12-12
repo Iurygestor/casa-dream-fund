@@ -15,7 +15,7 @@ function Auth() {
   return (
     <section className="panel auth-page">
       <img className="auth-page-icon" src="/icon-192.png" alt="" />
-      <h1>{p.user ? "Sua conta está conectada" : "Bem-vindo ao Plano Casa"}</h1>
+      <h1>{p.user ? "Sua conta está conectada" : "Bem-vindo ao Grana"}</h1>
       <p>
         {p.user
           ? "Seu planejamento está salvo na sua conta."

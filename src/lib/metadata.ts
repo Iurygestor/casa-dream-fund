@@ -1,9 +1,9 @@
 export function pageHead(title: string, description: string) {
   return {
     meta: [
-      { title: `${title} · Plano Casa` },
+      { title: `${title} · Grana` },
       { name: "description", content: description },
-      { property: "og:title", content: `${title} · Plano Casa` },
+      { property: "og:title", content: `${title} · Grana` },
       { property: "og:description", content: description },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },

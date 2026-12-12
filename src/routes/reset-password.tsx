@@ -7,7 +7,7 @@ export const Route = createFileRoute("/reset-password")({
   head: () =>
     pageHead(
       "Redefinir senha",
-      "Defina uma nova senha para acessar sua conta do Plano Casa com segurança.",
+      "Defina uma nova senha para acessar sua conta do Grana com segurança.",
     ),
   component: Reset,
 });

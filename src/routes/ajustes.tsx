@@ -53,7 +53,7 @@ export const Route = createFileRoute("/ajustes")({
   head: () =>
     pageHead(
       "Ajustes",
-      "Edite o perfil e os parâmetros do plano, importe e exporte seus dados em CSV e adicione o Plano Casa à tela inicial do iPhone.",
+      "Edite o perfil e os parâmetros do plano, importe e exporte seus dados em CSV e adicione o Grana à tela inicial do iPhone.",
     ),
   component: SettingsPage,
 });
@@ -487,7 +487,7 @@ function SettingsForm() {
               Seus dados
             </h2>
             <div className="mt-4 border-t pt-4">
-              <h3 className="font-semibold">Planilha CSV — Plano Casa</h3>
+              <h3 className="font-semibold">Planilha CSV — Grana</h3>
               <p className="subtle-note">
                 Preencha no Excel ou Google Planilhas. Adicione uma linha CONFIGURACAO, linhas
                 LANCAMENTO, ORCAMENTO e RECEITA_PLANEJADA conforme necessário. Use datas AAAA-MM-DD,
@@ -575,7 +575,7 @@ function SettingsForm() {
             </h2>
             <div className="install-step">
               <span>1</span>
-              <p>Abra o Plano Casa no Safari.</p>
+              <p>Abra o Grana no Safari.</p>
             </div>
             <div className="install-step">
               <span>2</span>
