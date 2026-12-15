@@ -25,6 +25,7 @@ import {
   invoiceDetailWhatsAppText,
   groupReceivablesBySource,
   receivablesWhatsAppText,
+  receivablesBySourceWhatsAppText,
   money,
 } from "./finance";
 import type { Transaction } from "./finance";
@@ -653,6 +654,33 @@ describe("Detalhe da fatura, CSV e WhatsApp", () => {
         `Mãe — ${money(33.3)}`,
         `• SIM dezembro — ${money(33.3)} (previsto para 09/12/2026)`,
         `Total a receber: ${money(66.6)}`,
+      ].join("\n"),
+    );
+  });
+
+  it("monta a cobrança de uma pessoa só, com parcelas e vencimentos", () => {
+    const groupId = "55555555-5555-4555-8555-555555555555";
+    const entries = buildReceivableInstallments({
+      date: "2026-12-15",
+      amount: 59,
+      source: "Mariane",
+      description: "Valor combinado",
+      count: 3,
+      groupId,
+    });
+    const rows: Transaction[] = entries.map((e, i) => ({
+      ...e,
+      id: `00000000-0000-4000-8000-00000000001${i}`,
+    }));
+    const group = groupReceivablesBySource(rows)[0];
+    expect(group?.source).toBe("Mariane");
+    expect(receivablesBySourceWhatsAppText(group!)).toBe(
+      [
+        "A receber — Mariane",
+        `Total: ${money(177)}`,
+        `• Valor combinado (parcela 1/3) — ${money(59)} (previsto para 15/12/2026)`,
+        `• Valor combinado (parcela 2/3) — ${money(59)} (previsto para 15/01/2027)`,
+        `• Valor combinado (parcela 3/3) — ${money(59)} (previsto para 15/02/2027)`,
       ].join("\n"),
     );
   });

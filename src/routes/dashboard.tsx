@@ -56,6 +56,8 @@ import {
   invoiceDetailCsv,
   invoiceDetailWhatsAppText,
   receivablesWhatsAppText,
+  groupReceivablesBySource,
+  receivablesBySourceWhatsAppText,
   normalizeInvoiceKey,
   type MonthBill,
   type InvoiceDetail,
@@ -117,6 +119,8 @@ function Dashboard() {
   const [busyBill, setBusyBill] = useState<string | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [busyReceivable, setBusyReceivable] = useState<string | null>(null);
+  // Pessoa selecionada em Contas a receber (null = todas, só o mês).
+  const [receivableSource, setReceivableSource] = useState<string | null>(null);
   const [deletingPayment, setDeletingPayment] = useState<string | null>(null);
   const [deletingIncome, setDeletingIncome] = useState<string | null>(null);
   const [editingEntry, setEditingEntry] = useState<(typeof p.transactions)[number] | null>(null);
@@ -197,6 +201,21 @@ function Dashboard() {
       transaction.date.startsWith(month),
   );
   const receivableTotal = receivables.reduce((sum, transaction) => sum + transaction.amount, 0);
+  // Separar por pessoa: todos os pendentes (inclusive parcelas dos
+  // próximos meses), agrupados por quem deve. Ao escolher uma pessoa, a
+  // lista mostra só os valores dela e a cobrança vai só com os dela.
+  const allReceivables = p.transactions.filter(
+    (transaction) => transaction.type === "recebimento" && isReceivable(transaction),
+  );
+  const receivableGroups = groupReceivablesBySource(allReceivables);
+  const selectedReceivableGroup =
+    receivableGroups.find((group) => group.source === receivableSource) ?? null;
+  const visibleReceivables = selectedReceivableGroup
+    ? selectedReceivableGroup.items
+    : receivables;
+  const visibleReceivableTotal = selectedReceivableGroup
+    ? selectedReceivableGroup.total
+    : receivableTotal;
   const incomeTransactions = p.transactions
     .filter(
       (transaction) =>
@@ -522,12 +541,28 @@ function Dashboard() {
     );
   };
 
+  const receivablesChargeText = () =>
+    selectedReceivableGroup
+      ? receivablesBySourceWhatsAppText(selectedReceivableGroup)
+      : receivablesWhatsAppText({ month, receivables });
   const shareReceivablesWhatsApp = () => {
     window.open(
-      `https://wa.me/?text=${encodeURIComponent(receivablesWhatsAppText({ month, receivables }))}`,
+      `https://wa.me/?text=${encodeURIComponent(receivablesChargeText())}`,
       "_blank",
       "noopener,noreferrer",
     );
+  };
+  const copyReceivablesCharge = async () => {
+    try {
+      await navigator.clipboard.writeText(receivablesChargeText());
+      toast.success(
+        selectedReceivableGroup
+          ? `Cobrança de ${selectedReceivableGroup.source} copiada.`
+          : "Cobrança copiada.",
+      );
+    } catch {
+      toast.error("Não foi possível copiar. Use o botão do WhatsApp.");
+    }
   };
 
   return (
@@ -755,12 +790,42 @@ function Dashboard() {
           )}
           <div className="receivables-block">
             <div className="receivables-heading">
-              <div><strong>Contas a receber</strong><span>{receivables.length} pendente{receivables.length === 1 ? "" : "s"}</span></div>
-              <strong className="receivable-total">{money(receivableTotal)}</strong>
+              <div><strong>Contas a receber</strong><span>{visibleReceivables.length} pendente{visibleReceivables.length === 1 ? "" : "s"}{selectedReceivableGroup ? ` de ${selectedReceivableGroup.source} (todos os meses)` : ""}</span></div>
+              <strong className="receivable-total">{money(visibleReceivableTotal)}</strong>
             </div>
-            {receivables.length ? (
+            {receivableGroups.length > 0 && (
+              <div className="receivable-source-picker">
+                <div className="receivable-source-chips" aria-label="Separar por pessoa">
+                  <Button type="button" size="sm" variant={selectedReceivableGroup ? "outline" : "default"} onClick={() => setReceivableSource(null)}>
+                    Todas
+                  </Button>
+                  {receivableGroups.map((group) => (
+                    <Button
+                      key={group.source}
+                      type="button"
+                      size="sm"
+                      variant={selectedReceivableGroup?.source === group.source ? "default" : "outline"}
+                      onClick={() => setReceivableSource(group.source)}
+                    >
+                      {group.source} · {money(group.total)}
+                    </Button>
+                  ))}
+                </div>
+                {visibleReceivables.length > 0 && (
+                  <div className="receivable-source-actions">
+                    <Button type="button" size="sm" onClick={shareReceivablesWhatsApp}>
+                      <MessageCircle size={15} /> {selectedReceivableGroup ? `Enviar só de ${selectedReceivableGroup.source} no WhatsApp` : "Enviar no WhatsApp"}
+                    </Button>
+                    <Button type="button" size="sm" variant="outline" onClick={() => void copyReceivablesCharge()}>
+                      {selectedReceivableGroup ? `Copiar cobrança de ${selectedReceivableGroup.source}` : "Copiar cobrança"}
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
+            {visibleReceivables.length ? (
               <div className="bill-list receivable-list">
-                {receivables.map((transaction) => {
+                {visibleReceivables.map((transaction) => {
                   const details = normalizeTransaction(transaction);
                   return (
                     <div className="receivable-row-wrap" key={transaction.id}>
@@ -796,7 +861,7 @@ function Dashboard() {
             ) : (
               <div className="receivable-empty">Nenhuma conta a receber cadastrada para este mês.</div>
             )}
-            <div className="receivable-footer"><span>Entradas pendentes não entram no saldo até serem recebidas.</span><Link to="/lancar" search={{ type: "recebimento", receivable: true }}>Adicionar a receber <ArrowUpRight size={13} /></Link>{receivables.length > 0 && (<Button size="sm" variant="outline" onClick={shareReceivablesWhatsApp}><MessageCircle size={15} /> Compartilhar no WhatsApp</Button>)}</div>
+            <div className="receivable-footer"><span>Entradas pendentes não entram no saldo até serem recebidas.</span><Link to="/lancar" search={{ type: "recebimento", receivable: true }}>Adicionar a receber <ArrowUpRight size={13} /></Link></div>
           </div>
           {bills.length > 0 && (
             <div className="bill-actions">

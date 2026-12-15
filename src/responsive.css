@@ -349,6 +349,47 @@ textarea {
   }
 }
 
+/* Separar a receber por pessoa: chips com o total de cada uma e ações
+   de enviar/copiar só a cobrança da pessoa escolhida. */
+.receivable-source-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0 10px 12px;
+}
+.receivable-source-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.receivable-source-chips button {
+  min-height: 40px;
+  white-space: normal;
+}
+.receivable-source-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.receivable-source-actions button {
+  min-height: 44px;
+  white-space: normal;
+}
+
+@media (max-width: 640px) {
+  .receivable-source-picker {
+    margin-inline: 5px;
+  }
+  .receivable-source-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .receivable-source-actions button {
+    width: 100%;
+    min-height: 48px;
+  }
+}
+
 /* Impressão: sem navegação nem bolinha. */
 @media print {
   .bottom-nav,
