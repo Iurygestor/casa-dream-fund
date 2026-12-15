@@ -191,6 +191,205 @@ textarea {
   }
 }
 
+/* ---------- Detalhe da fatura (diálogo) ---------- */
+/* O DialogContent é uma grade: sem minmax(0, 1fr) e min-width: 0 nos
+   filhos, a descrição longa de uma compra (nome + parcela + data) e os
+   dois botões de exportar forçavam a grade para além da largura do
+   diálogo no celular, cortando valores e ações. */
+.invoice-detail-dialog {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-x: hidden;
+}
+.invoice-detail-dialog > * {
+  min-width: 0;
+}
+.invoice-detail-dialog h2,
+.invoice-detail-dialog p {
+  overflow-wrap: anywhere;
+}
+.invoice-detail-dialog h2 {
+  padding-right: 28px; /* espaço do botão de fechar */
+  line-height: 1.3;
+}
+.invoice-detail-dialog .form-stack {
+  gap: 4px;
+  min-width: 0;
+}
+.invoice-detail-dialog .budget-line {
+  align-items: flex-start;
+  margin: 0;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.invoice-detail-dialog .budget-line > span {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.invoice-detail-dialog .budget-line > strong {
+  flex: none;
+  white-space: nowrap;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.invoice-detail-dialog .budget-line.total {
+  margin-top: 0;
+  padding-top: 12px;
+  border-top: 0;
+  border-bottom: 2px solid var(--border);
+}
+.invoice-detail-dialog .subtle-note {
+  margin: 12px 0 2px;
+}
+.invoice-detail-dialog .income-edit-actions {
+  flex-wrap: wrap;
+  padding-top: 14px;
+}
+.invoice-detail-dialog .income-edit-actions button {
+  min-height: 44px;
+  white-space: normal;
+}
+
+@media (max-width: 640px) {
+  .invoice-detail-dialog {
+    width: calc(100vw - 24px);
+    max-width: 480px;
+    padding: 20px 16px;
+    gap: 12px;
+  }
+  /* Exportar e WhatsApp empilhados em largura total: lado a lado eles
+     somam mais que os ~310px úteis de um celular de 360px. */
+  .invoice-detail-dialog .income-edit-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .invoice-detail-dialog .income-edit-actions button {
+    width: 100%;
+    min-height: 48px;
+  }
+}
+
+/* ---------- Contas a receber ---------- */
+/* A linha tem 6 itens (ícone, texto, selo, valor, Recebi, Editar), mas a
+   grade antiga tinha 5 colunas no PC e, no celular, jogava os dois
+   botões na mesma célula (grid-column: 3) — um em cima do outro. */
+.receivable-row {
+  grid-template-columns: 30px minmax(0, 1fr) auto auto auto auto;
+}
+.receivable-row .bill-amount {
+  min-width: 0;
+}
+
+@media (max-width: 640px) {
+  .receivable-row-wrap {
+    grid-template-columns: minmax(0, 1fr) 40px;
+    align-items: start;
+    padding-right: 2px;
+  }
+  .receivable-row-wrap .receivable-delete-button {
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    margin-top: 12px;
+  }
+  /* Texto e valor empilhados; Recebi e Editar lado a lado na linha de
+     baixo, cada um na sua célula, com alvo de toque de 44px. */
+  .receivable-row {
+    grid-template-columns: 26px minmax(0, 1fr) 44px;
+    grid-template-areas:
+      "check main main"
+      "check amount amount"
+      ". recebi edit";
+    column-gap: 9px;
+    row-gap: 8px;
+    padding: 13px 6px;
+  }
+  .receivable-row > :nth-child(1) {
+    grid-area: check;
+  }
+  .receivable-row > :nth-child(2) {
+    grid-area: main;
+  }
+  .receivable-row > :nth-child(3) {
+    display: none; /* selo "A receber" */
+  }
+  .receivable-row > :nth-child(4) {
+    grid-area: amount;
+    justify-self: start;
+    text-align: left;
+    font-size: 14px;
+  }
+  .receivable-row > :nth-child(5) {
+    grid-area: recebi;
+    width: 100%;
+    min-height: 44px;
+  }
+  .receivable-row > :nth-child(6) {
+    grid-area: edit;
+    width: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+  /* Descrição/fonte longas quebram em vez de cortar com reticências. */
+  .receivable-row .bill-main strong,
+  .receivable-row .bill-main span {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    overflow-wrap: anywhere;
+  }
+  .receivable-footer button {
+    min-height: 44px;
+  }
+}
+
+/* Separar a receber por pessoa: chips com o total de cada uma e ações
+   de enviar/copiar só a cobrança da pessoa escolhida. */
+.receivable-source-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0 10px 12px;
+}
+.receivable-source-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.receivable-source-chips button {
+  min-height: 40px;
+  white-space: normal;
+}
+.receivable-source-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.receivable-source-actions button {
+  min-height: 44px;
+  white-space: normal;
+}
+
+@media (max-width: 640px) {
+  .receivable-source-picker {
+    margin-inline: 5px;
+  }
+  .receivable-source-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .receivable-source-actions button {
+    width: 100%;
+    min-height: 48px;
+  }
+}
+
 /* Impressão: sem navegação nem bolinha. */
 @media print {
   .bottom-nav,

@@ -747,6 +747,22 @@ export function receivablesWhatsAppText(args: {
   return lines.join("\n");
 }
 
+/**
+ * Cobrança de uma pessoa só: total dela, cada valor/parcela e o
+ * vencimento — para mandar só os valores da Mariane, só os da Mãe etc.,
+ * sem misturar com os dos outros.
+ */
+export function receivablesBySourceWhatsAppText(group: ReceivablesBySource): string {
+  const lines: string[] = [`A receber — ${group.source}`, `Total: ${money(group.total)}`];
+  for (const item of group.items) {
+    const details = normalizeTransaction(item);
+    lines.push(
+      `• ${details.cleanDescription}${details.installment ? ` (parcela ${details.installment.index}/${details.installment.total})` : ""} — ${money(item.amount)} (previsto para ${dateValue(item.date).toLocaleDateString("pt-BR")})`,
+    );
+  }
+  return lines.join("\n");
+}
+
 export const backupSchema = z.object({
   version: z.literal(1),
   settings: settingsSchema,
