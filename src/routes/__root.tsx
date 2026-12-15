@@ -11,6 +11,7 @@ import {
 import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
+import responsiveCss from "../responsive.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { PlanProvider } from "@/components/plan/provider";
 import { AppShell } from "@/components/plan/shared";
@@ -97,6 +98,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       {
         rel: "stylesheet",
         href: appCss,
+      },
+      {
+        rel: "stylesheet",
+        href: responsiveCss,
       },
       { rel: "icon", href: "/favicon.svg", type: "image/svg+xml", sizes: "any" },
       { rel: "manifest", href: "/manifest.webmanifest" },
