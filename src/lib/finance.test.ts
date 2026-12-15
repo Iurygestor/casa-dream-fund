@@ -37,6 +37,9 @@ import {
   sharedReceivableDescription,
   splitExpense,
   splitExpenseAmong,
+  addMonthsClamped,
+  buildReceivableInstallments,
+  findFutureReceivableInstallments,
 } from "./finance";
 const s = {
   initial_balance: 9808.96,
@@ -652,5 +655,50 @@ describe("Detalhe da fatura, CSV e WhatsApp", () => {
         `Total a receber: ${money(66.6)}`,
       ].join("\n"),
     );
+  });
+
+  it("a receber parcelado gera uma parcela por mês, cada uma pendente", () => {
+    const groupId = "44444444-4444-4444-8444-444444444444";
+    const entries = buildReceivableInstallments({
+      date: "2026-12-15",
+      amount: 59,
+      source: "Mariane",
+      description: "Valor combinado",
+      count: 3,
+      groupId,
+    });
+    expect(entries.map((e) => e.date)).toEqual(["2026-12-15", "2027-01-15", "2027-02-15"]);
+    expect(entries.map((e) => e.amount)).toEqual([59, 59, 59]);
+    const rows: Transaction[] = entries.map((e, i) => ({
+      ...e,
+      id: `00000000-0000-4000-8000-00000000000${i + 1}`,
+    }));
+    const second = normalizeTransaction(rows[1]!);
+    expect(second.status).toBe("receivable");
+    expect(second.source).toBe("Mariane");
+    expect(second.cleanDescription).toBe("Valor combinado");
+    expect(second.installment).toEqual({ groupId, index: 2, total: 3 });
+    // Excluir/editar da parcela 2 pra frente não toca na parcela 1.
+    expect(findFutureReceivableInstallments(rows, rows[1]!.id).map((t) => t.id)).toEqual([
+      rows[1]!.id,
+      rows[2]!.id,
+    ]);
+    // 1 vez = a receber comum, sem marcador de parcela.
+    const single = buildReceivableInstallments({
+      date: "2026-12-15",
+      amount: 59,
+      source: "Mariane",
+      description: "Valor combinado",
+      count: 1,
+      groupId,
+    });
+    expect(single).toHaveLength(1);
+    expect(single[0]?.description).toBe("[A RECEBER] Fonte: Mariane | Valor combinado");
+  });
+
+  it("parcela mensal limita o dia ao fim do mês (31 jan -> 28 fev)", () => {
+    expect(addMonthsClamped("2027-01-31", 1)).toBe("2027-02-28");
+    expect(addMonthsClamped("2026-12-31", 2)).toBe("2027-02-28");
+    expect(addMonthsClamped("2026-12-15", 12)).toBe("2027-12-15");
   });
 });

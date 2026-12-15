@@ -58,6 +58,7 @@ function LaunchForm({ initialType, initialReceivable }: { initialType: Transacti
     [category, setCategory] = useState<(typeof categories)[number]>("Aluguel"),
     [description, setDescription] = useState(""),
     [receivableSource, setReceivableSource] = useState(""),
+    [receivableCount, setReceivableCount] = useState("1"),
     [paymentMethod, setPaymentMethod] = useState<
       "none" | "pix" | "debito" | "dinheiro" | "credit_card"
     >("none"),
@@ -96,6 +97,16 @@ function LaunchForm({ initialType, initialReceivable }: { initialType: Transacti
       toast.error("Informe de quem ou de onde você vai receber esse valor.");
       return;
     }
+    const receivableInstallments = Number(receivableCount);
+    if (
+      isReceivable &&
+      (!Number.isInteger(receivableInstallments) ||
+        receivableInstallments < 1 ||
+        receivableInstallments > 48)
+    ) {
+      toast.error("Informe entre 1 e 48 vezes.");
+      return;
+    }
     if (isReceivable) {
       result.data.description = RECEIVABLE_PREFIX + "Fonte: " + receivableSource.trim() + " | " + description.trim();
     }
@@ -124,7 +135,17 @@ function LaunchForm({ initialType, initialReceivable }: { initialType: Transacti
     const shared = type === "despesa" && !isReceivable && peopleToShare.length > 0;
     const saved = shared
       ? await p.addSharedExpense(result.data, payment, peopleToShare)
-      : await p.add(result.data, depositBonus, payment);
+      : isReceivable
+        ? await p.addReceivableInstallments(
+            {
+              date,
+              amount: result.data.amount,
+              source: receivableSource.trim(),
+              description: description.trim(),
+            },
+            receivableInstallments,
+          )
+        : await p.add(result.data, depositBonus, payment);
     setBusy(false);
     if (saved) await navigate({ to: "/", search: { month: date.slice(0, 7) } });
   }
@@ -180,11 +201,35 @@ function LaunchForm({ initialType, initialReceivable }: { initialType: Transacti
                     required
                   />
                 </label>
+                <label>
+                  Quantas vezes
+                  <select
+                    value={receivableCount}
+                    onChange={(e) => setReceivableCount(e.target.value)}
+                    aria-label="Quantas vezes vai receber"
+                  >
+                    {Array.from({ length: 48 }, (_, i) => i + 1).map((count) => (
+                      <option key={count} value={count}>
+                        {count}x {count === 1 ? "uma vez só" : "uma por mês"}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {Number(receivableCount) > 1 && (
+                  <p className="subtle-note" role="status">
+                    {receivableCount} parcelas de{" "}
+                    {Number.isFinite(parseDecimal(amount)) && parseDecimal(amount) > 0
+                      ? money(parseDecimal(amount))
+                      : "valor informado"}{" "}
+                    — uma neste mês e as próximas nos meses seguintes, cada uma marcável como
+                    recebida separadamente.
+                  </p>
+                )}
               </>
             )}
             <div className="field-grid">
               <label>
-                Valor
+                {isReceivable && Number(receivableCount) > 1 ? "Valor de cada parcela" : "Valor"}
                 <div className="amount-input">
                   <span>R$</span>
                   <input

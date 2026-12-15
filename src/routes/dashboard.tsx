@@ -85,7 +85,11 @@ import {
 } from "@/lib/categorization";
 import { maybeLogReturnedWeek2 } from "@/lib/analytics";
 // Despesa compartilhada: import separado — a lista de "@/lib/finance" é do #31/#32.
-import { findLinkedReceivables, type Transaction } from "@/lib/finance";
+import {
+  findLinkedReceivables,
+  findFutureReceivableInstallments,
+  type Transaction,
+} from "@/lib/finance";
 
 export const Route = createFileRoute("/dashboard")({
   validateSearch: (search: Record<string, unknown>): { month?: string } => {
@@ -120,10 +124,17 @@ function Dashboard() {
   const [editAmount, setEditAmount] = useState("");
   const [editDate, setEditDate] = useState(isoDate());
   const [editCategory, setEditCategory] = useState<(typeof categories)[number]>("Outros");
+  const [editSource, setEditSource] = useState("");
+  const [editApplyFuture, setEditApplyFuture] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
   const openEdit = (transaction: (typeof p.transactions)[number]) => {
+    const normalized = normalizeTransaction(transaction);
     setEditingEntry(transaction);
-    setEditDescription(transaction.description);
+    // A receber edita a descrição limpa e a fonte; o prefixo/marcador de
+    // parcela são remontados ao salvar, sem quebrar o vínculo.
+    setEditDescription(isReceivable(transaction) ? normalized.cleanDescription : transaction.description);
+    setEditSource(normalized.source ?? "");
+    setEditApplyFuture(false);
     setEditAmount(String(transaction.amount).replace(".", ","));
     setEditDate(transaction.date);
     setEditCategory(transaction.category ?? "Outros");
@@ -388,7 +399,7 @@ function Dashboard() {
           type: "recebimento",
           amount: transaction.amount,
           category: null,
-          description: (() => { const normalized = normalizeTransaction(transaction); return `${normalized.cleanDescription} (Fonte: ${normalized.source ?? "Fonte não informada"})`; })(),
+          description: (() => { const normalized = normalizeTransaction(transaction); const parcela = normalized.installment ? ` — parcela ${normalized.installment.index}/${normalized.installment.total}` : ""; return `${normalized.cleanDescription}${parcela} (Fonte: ${normalized.source ?? "Fonte não informada"})`; })(),
         },
         false,
       );
@@ -756,13 +767,23 @@ function Dashboard() {
                       <div className="bill-row receivable-row">
                         <span className="bill-check receivable-check"><ArrowUpRight size={17} /></span>
                         <span className="bill-main">
-                          <strong>{details.cleanDescription}</strong>
-                          <span>Fonte: {details.source} · Previsto para {dateValue(transaction.date).toLocaleDateString("pt-BR")}</span>
+                          <strong>
+                            {details.installment
+                              ? `${details.source ?? "Fonte não informada"} — parcela ${details.installment.index}/${details.installment.total}`
+                              : details.cleanDescription}
+                          </strong>
+                          <span>
+                            {details.installment ? `${details.cleanDescription} · ` : `Fonte: ${details.source} · `}
+                            Previsto para {dateValue(transaction.date).toLocaleDateString("pt-BR")}
+                          </span>
                         </span>
                         <span className="bill-status receivable-status">A receber</span>
                         <strong className="bill-amount">{money(transaction.amount)}</strong>
                         <Button size="sm" variant="outline" disabled={busyReceivable === transaction.id} onClick={() => void markReceivableReceived(transaction)}>
                           {busyReceivable === transaction.id ? "Salvando…" : "Recebi"}
+                        </Button>
+                        <Button type="button" variant="ghost" size="icon" title="Editar conta a receber" aria-label="Editar conta a receber" onClick={() => openEdit(transaction)} disabled={busyReceivable === transaction.id}>
+                          <Pencil size={16} />
                         </Button>
                       </div>
                       <Button type="button" variant="ghost" size="icon" className="bill-delete-button receivable-delete-button" title="Excluir conta a receber" aria-label="Excluir conta a receber" onClick={() => setDeletingReceivable(transaction.id)} disabled={busyReceivable === transaction.id}>
@@ -876,9 +897,25 @@ function Dashboard() {
             if (!editingEntry) return;
             const amount = parseDecimal(editAmount);
             const isBillPayment = isBillSettlement(editingEntry);
+            const editingReceivable = isReceivable(editingEntry);
             if ((!isBillPayment && !editDescription.trim()) || !Number.isFinite(amount) || amount <= 0 || !editDate) return;
+            if (editingReceivable && !editSource.trim()) return;
             setSavingEdit(true);
             try {
+              if (editingReceivable) {
+                await p.updateReceivable(
+                  editingEntry.id,
+                  {
+                    date: editDate,
+                    amount,
+                    source: editSource.trim(),
+                    description: editDescription.trim(),
+                  },
+                  editApplyFuture,
+                );
+                setEditingEntry(null);
+                return;
+              }
               await p.updateTransaction(editingEntry.id, {
                 description: isBillPayment ? editingEntry.description : editDescription.trim(),
                 amount,
@@ -910,6 +947,22 @@ function Dashboard() {
                   ))}
                 </select>
               </label>
+            ) : null}
+            {editingEntry && isReceivable(editingEntry) ? (
+              <>
+                <label>Fonte do recebimento<input value={editSource} onChange={(event) => setEditSource(event.target.value)} maxLength={120} required /></label>
+                {normalizeTransaction(editingEntry).installment &&
+                findFutureReceivableInstallments(p.transactions, editingEntry.id).length > 1 ? (
+                  <label className="checkbox-label">
+                    <input
+                      type="checkbox"
+                      checked={editApplyFuture}
+                      onChange={(event) => setEditApplyFuture(event.target.checked)}
+                    />
+                    Aplicar valor, fonte e descrição também às parcelas futuras pendentes
+                  </label>
+                ) : null}
+              </>
             ) : null}
             {editingEntry && isBillSettlement(editingEntry) ? (
               <p className="subtle-note">A descrição desta baixa é gerada a partir da conta e não pode ser alterada — edite valor, data ou categoria.</p>
@@ -1106,22 +1159,67 @@ function Dashboard() {
             setDeletingBill(null);
           }}
         />
-        <Confirm
+        <Dialog
           open={!!deletingReceivable}
           onOpenChange={(open) => { if (!open) setDeletingReceivable(null); }}
-          title="Excluir conta a receber?"
-          description={(() => {
-            const item = receivables.find((transaction) => transaction.id === deletingReceivable);
-            if (!item) return "Esta ação não pode ser desfeita.";
-            const details = normalizeTransaction(item);
-            return `${details.cleanDescription} · Fonte: ${details.source ?? "Fonte não informada"} · ${money(item.amount)}. Esta conta será removida.`;
-          })()}
-          label="Excluir conta"
-          onConfirm={async () => {
-            if (deletingReceivable) await p.remove(deletingReceivable);
-            setDeletingReceivable(null);
-          }}
-        />
+        >
+          <DialogContent className="confirm-dialog">
+            <DialogTitle>Excluir conta a receber?</DialogTitle>
+            <DialogDescription>
+              {(() => {
+                const item = receivables.find((transaction) => transaction.id === deletingReceivable);
+                if (!item) return "Esta ação não pode ser desfeita.";
+                const details = normalizeTransaction(item);
+                const future = findFutureReceivableInstallments(p.transactions, item.id);
+                const label = details.installment
+                  ? `${details.source ?? "Fonte não informada"} — parcela ${details.installment.index}/${details.installment.total}`
+                  : details.cleanDescription;
+                return future.length > 1
+                  ? `${label} · ${money(item.amount)}. Você pode excluir só esta parcela ou esta e as ${future.length - 1} futuras pendentes. As já recebidas não são tocadas.`
+                  : `${label} · Fonte: ${details.source ?? "Fonte não informada"} · ${money(item.amount)}. Esta conta será removida.`;
+              })()}
+            </DialogDescription>
+            <div className="confirm-actions">
+              <Button variant="outline" onClick={() => setDeletingReceivable(null)}>
+                Cancelar
+              </Button>
+              {deletingReceivable &&
+              findFutureReceivableInstallments(p.transactions, deletingReceivable).length > 1 ? (
+                <>
+                  <Button
+                    variant="outline"
+                    onClick={async () => {
+                      await p.removeReceivableInstallments(deletingReceivable, "one");
+                      setDeletingReceivable(null);
+                    }}
+                  >
+                    Só esta parcela
+                  </Button>
+                  <Button
+                    variant="destructive"
+                    onClick={async () => {
+                      await p.removeReceivableInstallments(deletingReceivable, "future");
+                      setDeletingReceivable(null);
+                    }}
+                  >
+                    Esta e as futuras
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  variant="destructive"
+                  onClick={async () => {
+                    if (deletingReceivable)
+                      await p.removeReceivableInstallments(deletingReceivable, "one");
+                    setDeletingReceivable(null);
+                  }}
+                >
+                  Excluir conta
+                </Button>
+              )}
+            </div>
+          </DialogContent>
+        </Dialog>
         <Confirm
           open={!!deletingIncome}
           onOpenChange={(open) => { if (!open) setDeletingIncome(null); }}
