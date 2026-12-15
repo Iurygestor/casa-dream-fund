@@ -15,6 +15,11 @@ import {
   sharedReceivableDate,
   sharedReceivableDescription,
   findLinkedReceivables,
+  buildReceivableInstallments,
+  findFutureReceivableInstallments,
+  normalizeTransaction,
+  receivableInstallmentDescription,
+  addMonthsClamped,
   money,
   type Settings,
   type Transaction,
@@ -80,6 +85,19 @@ type PlanContext = {
     payment: TransactionPayment | undefined,
     shareWith: string[],
   ) => Promise<boolean>;
+  /** A receber parcelado: uma parcela pendente por mês (1 = comum). */
+  addReceivableInstallments: (
+    entry: { date: string; amount: number; source: string; description: string },
+    count: number,
+  ) => Promise<boolean>;
+  /** Exclui só esta parcela ou ela e as futuras pendentes do mesmo a receber. */
+  removeReceivableInstallments: (id: string, scope: "one" | "future") => Promise<void>;
+  /** Edita uma parcela; com applyFuture, valor/fonte/descrição valem também para as futuras pendentes. */
+  updateReceivable: (
+    id: string,
+    values: { date: string; amount: number; source: string; description: string },
+    applyFuture: boolean,
+  ) => Promise<void>;
   remove: (id: string, options?: { silent?: boolean }) => Promise<void>;
   removeInvoice: (id: string, options?: { silent?: boolean }) => Promise<void>;
   updateTransaction: (id: string, values: Pick<Transaction, "date" | "amount" | "description" | "type" | "category">) => Promise<void>;
@@ -373,6 +391,118 @@ export function PlanProvider({ children }: { children: ReactNode }) {
       return false;
     }
   };
+  /**
+   * A receber parcelado (ex.: Mariane deve 3 × R$ 59,00): grava uma
+   * parcela pendente por mês a partir da data escolhida, cada uma
+   * marcável como recebida separadamente. Se uma falhar, desfaz as já
+   * gravadas para não deixar o parcelamento pela metade.
+   */
+  const addReceivableInstallments = async (
+    entry: { date: string; amount: number; source: string; description: string },
+    count: number,
+  ) => {
+    const account = requireUser();
+    if (!account) return false;
+    const insertedIds: string[] = [];
+    try {
+      const entries = buildReceivableInstallments({ ...entry, count, groupId: crypto.randomUUID() });
+      for (const installment of entries) {
+        const id = await insertTransactionRow(account, installment, undefined);
+        if (!id) throw new Error("Não foi possível identificar uma das parcelas.");
+        insertedIds.push(id);
+      }
+      await invalidate();
+      toast.success(
+        count > 1
+          ? `A receber lançado em ${count} parcelas de ${money(entry.amount)}`
+          : "Conta a receber salva",
+      );
+      logAnalyticsEvent(account.id, "first_transaction");
+      return true;
+    } catch (error) {
+      for (const id of insertedIds) await rollbackTransactionRow(account, id);
+      console.error("Erro ao salvar a receber parcelado:", error);
+      toast.error(error instanceof Error ? error.message : "Não foi possível salvar. Tente novamente.");
+      return false;
+    }
+  };
+
+  const removeReceivableInstallments = async (id: string, scope: "one" | "future") => {
+    const account = requireUser();
+    if (!account) return;
+    try {
+      const targets =
+        scope === "future"
+          ? findFutureReceivableInstallments(query.data?.transactions ?? [], id)
+          : (query.data?.transactions ?? []).filter((t) => t.id === id);
+      for (const target of targets) {
+        const { error } = await supabase
+          .from("transactions")
+          .delete()
+          .eq("user_id", account.id)
+          .eq("id", target.id);
+        if (error) throw error;
+      }
+      await invalidate();
+      toast.success(
+        targets.length > 1 ? `${targets.length} parcelas excluídas` : "Conta a receber excluída",
+      );
+    } catch (error) {
+      toast.error(`Não foi possível excluir. ${describeError(error)}`);
+      throw error;
+    }
+  };
+
+  const updateReceivable = async (
+    id: string,
+    values: { date: string; amount: number; source: string; description: string },
+    applyFuture: boolean,
+  ) => {
+    const account = requireUser();
+    if (!account) return;
+    try {
+      const transactions = query.data?.transactions ?? [];
+      const current = transactions.find((t) => t.id === id);
+      if (!current) throw new Error("Conta a receber não encontrada.");
+      const currentInstallment = normalizeTransaction(current).installment;
+      const targets = applyFuture
+        ? findFutureReceivableInstallments(transactions, id)
+        : [current];
+      for (const target of targets) {
+        const installment = normalizeTransaction(target).installment;
+        const monthOffset =
+          installment && currentInstallment ? installment.index - currentInstallment.index : 0;
+        const description = receivableInstallmentDescription({
+          source: values.source,
+          description: values.description,
+          groupId: installment?.groupId ?? crypto.randomUUID(),
+          index: installment?.index ?? 1,
+          total: installment?.total ?? 1,
+        });
+        const parsed = transactionSchema.parse({
+          date: addMonthsClamped(values.date, monthOffset),
+          type: "recebimento",
+          amount: values.amount,
+          category: null,
+          description,
+        });
+        const { error } = await supabase
+          .from("transactions")
+          .update({ date: parsed.date, amount: parsed.amount, description: parsed.description })
+          .eq("user_id", account.id)
+          .eq("id", target.id);
+        if (error) throw error;
+      }
+      await invalidate();
+      toast.success(
+        targets.length > 1 ? `${targets.length} parcelas atualizadas` : "Conta a receber atualizada",
+      );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível atualizar a conta a receber.");
+      throw error;
+    }
+  };
+
   const remove = async (id: string, options?: { silent?: boolean }) => {
     const account = requireUser();
     if (!account) return;
@@ -670,6 +800,9 @@ export function PlanProvider({ children }: { children: ReactNode }) {
         },
         add,
         addSharedExpense,
+        addReceivableInstallments,
+        removeReceivableInstallments,
+        updateReceivable,
         remove,
         removeInvoice,
         updateTransaction,

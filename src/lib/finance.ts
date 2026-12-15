@@ -26,19 +26,40 @@ export const BILL_SETTLEMENT_PREFIX = "Baixa de conta: ";
  * antes de exibir — só serve para a exclusão em cascata.
  */
 const SHARED_EXPENSE_MARKER = /\s\[despesa:([0-9a-fA-F-]{36})\]\s*$/;
+/**
+ * Marcador de parcela do a receber parcelado, no fim da descrição:
+ * `" [parcela:<grupo>:2/3]"`. Liga as parcelas do mesmo lançamento sem
+ * precisar de coluna nova; é removido antes de exibir.
+ */
+const RECEIVABLE_INSTALLMENT_MARKER = /\s\[parcela:([0-9a-fA-F-]{36}):(\d{1,2})\/(\d{1,2})\]\s*$/;
+export type ReceivableInstallment = { groupId: string; index: number; total: number };
 
 export function receivableDetails(raw: string) {
-  const marker = raw.match(SHARED_EXPENSE_MARKER);
+  const installmentMarker = raw.match(RECEIVABLE_INSTALLMENT_MARKER);
+  const installment: ReceivableInstallment | null = installmentMarker
+    ? {
+        groupId: installmentMarker[1] ?? "",
+        index: Number(installmentMarker[2]),
+        total: Number(installmentMarker[3]),
+      }
+    : null;
+  const withoutInstallment = installmentMarker
+    ? raw.slice(0, installmentMarker.index).trimEnd()
+    : raw;
+  const marker = withoutInstallment.match(SHARED_EXPENSE_MARKER);
   const linkedExpenseId = marker?.[1] ?? null;
-  const withoutMarker = marker ? raw.slice(0, marker.index).trimEnd() : raw;
+  const withoutMarker = marker
+    ? withoutInstallment.slice(0, marker.index).trimEnd()
+    : withoutInstallment;
   const value = withoutMarker.startsWith(RECEIVABLE_PREFIX) ? withoutMarker.slice(RECEIVABLE_PREFIX.length).trim() : withoutMarker.trim();
-  if (!value.startsWith("Fonte: ")) return { source: "Fonte não informada", description: value || "Valor a receber", linkedExpenseId };
+  if (!value.startsWith("Fonte: ")) return { source: "Fonte não informada", description: value || "Valor a receber", linkedExpenseId, installment };
   const separator = value.indexOf(" | ");
-  if (separator < 0) return { source: value.slice(7).trim() || "Fonte não informada", description: "Valor a receber", linkedExpenseId };
+  if (separator < 0) return { source: value.slice(7).trim() || "Fonte não informada", description: "Valor a receber", linkedExpenseId, installment };
   return {
     source: value.slice(7, separator).trim() || "Fonte não informada",
     description: value.slice(separator + 3).trim() || "Valor a receber",
     linkedExpenseId,
+    installment,
   };
 }
 
@@ -79,6 +100,8 @@ export type NormalizedTransaction = Transaction & {
   cleanDescription: string;
   /** Id da despesa original quando o a receber veio de uma despesa compartilhada. */
   linkedExpenseId: string | null;
+  /** Parcela do a receber parcelado (ex.: 2 de 3), quando houver. */
+  installment: ReceivableInstallment | null;
 };
 
 /**
@@ -99,7 +122,15 @@ export function normalizeTransaction(t: Transaction): NormalizedTransaction {
       ? receivableDetails(t.description)
       : null;
   const cleanDescription = details ? details.description : t.description;
-  return { ...t, status, kind, source, cleanDescription, linkedExpenseId: details?.linkedExpenseId ?? null };
+  return {
+    ...t,
+    status,
+    kind,
+    source,
+    cleanDescription,
+    linkedExpenseId: details?.linkedExpenseId ?? null,
+    installment: details?.installment ?? null,
+  };
 }
 
 /** Verdadeiro quando a transação é uma conta a receber pendente. */
@@ -707,7 +738,7 @@ export function receivablesWhatsAppText(args: {
     for (const item of group.items) {
       const details = normalizeTransaction(item);
       lines.push(
-        `• ${details.cleanDescription} — ${money(item.amount)} (previsto para ${dateValue(item.date).toLocaleDateString("pt-BR")})`,
+        `• ${details.cleanDescription}${details.installment ? ` (parcela ${details.installment.index}/${details.installment.total})` : ""} — ${money(item.amount)} (previsto para ${dateValue(item.date).toLocaleDateString("pt-BR")})`,
       );
     }
   }
@@ -943,4 +974,90 @@ export function findLinkedReceivables(transactions: Transaction[], expenseId: st
   return transactions.filter(
     (t) => isReceivable(t) && normalizeTransaction(t).linkedExpenseId === expenseId,
   );
+}
+
+/** Soma meses a uma data ISO, limitando o dia ao último dia do mês alvo. */
+export function addMonthsClamped(date: string, months: number): string {
+  const year = Number(date.slice(0, 4));
+  const month = Number(date.slice(5, 7));
+  const day = Number(date.slice(8, 10));
+  const target = new Date(Date.UTC(year, month - 1 + months, 1));
+  const targetYear = target.getUTCFullYear();
+  const targetMonth = target.getUTCMonth() + 1;
+  const targetDay = Math.min(day, daysInMonth(targetYear, targetMonth));
+  return `${targetYear}-${String(targetMonth).padStart(2, "0")}-${String(targetDay).padStart(2, "0")}`;
+}
+
+/** Descrição gravada de uma parcela do a receber parcelado. */
+export function receivableInstallmentDescription(args: {
+  source: string;
+  description: string;
+  groupId: string;
+  index: number;
+  total: number;
+}): string {
+  const prefix = `${RECEIVABLE_PREFIX}Fonte: ${args.source.trim()} | `;
+  const marker = args.total > 1 ? ` [parcela:${args.groupId}:${args.index}/${args.total}]` : "";
+  const base = args.description.trim() || "Valor a receber";
+  const maxDescription = Math.max(0, 500 - prefix.length - marker.length);
+  return prefix + base.slice(0, maxDescription) + marker;
+}
+
+/**
+ * Lançamentos de um a receber parcelado: uma parcela por mês a partir da
+ * data escolhida (ex.: 3 × R$ 59,00 = este mês, próximo e seguinte), cada
+ * uma pendente e marcável como recebida separadamente. Com 1 vez, devolve
+ * o a receber comum de hoje, sem marcador.
+ */
+export function buildReceivableInstallments(args: {
+  date: string;
+  amount: number;
+  source: string;
+  description: string;
+  count: number;
+  groupId: string;
+}): Omit<Transaction, "id">[] {
+  if (!Number.isFinite(args.amount) || args.amount <= 0) throw new Error("Informe um valor válido.");
+  if (!args.source.trim()) throw new Error("Informe de quem ou de onde você vai receber esse valor.");
+  if (!Number.isInteger(args.count) || args.count < 1 || args.count > 48) {
+    throw new Error("Informe entre 1 e 48 vezes.");
+  }
+  return Array.from({ length: args.count }, (_, i) => ({
+    date: addMonthsClamped(args.date, i),
+    type: "recebimento" as const,
+    amount: roundCents(args.amount),
+    category: null,
+    description: receivableInstallmentDescription({
+      source: args.source,
+      description: args.description,
+      groupId: args.groupId,
+      index: i + 1,
+      total: args.count,
+    }),
+  }));
+}
+
+/**
+ * Parcelas pendentes do mesmo a receber a partir da parcela indicada
+ * (ela incluída) — para excluir/editar só daqui pra frente sem tocar nas
+ * já recebidas nem nas anteriores.
+ */
+export function findFutureReceivableInstallments(
+  transactions: Transaction[],
+  id: string,
+): Transaction[] {
+  const current = transactions.find((t) => t.id === id);
+  const installment = current ? normalizeTransaction(current).installment : null;
+  if (!current || !installment) return current ? [current] : [];
+  return transactions
+    .filter((t) => {
+      if (!isReceivable(t)) return false;
+      const other = normalizeTransaction(t).installment;
+      return other?.groupId === installment.groupId && other.index >= installment.index;
+    })
+    .sort(
+      (a, b) =>
+        (normalizeTransaction(a).installment?.index ?? 0) -
+        (normalizeTransaction(b).installment?.index ?? 0),
+    );
 }
