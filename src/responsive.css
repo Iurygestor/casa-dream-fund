@@ -1,0 +1,203 @@
+/* Responsividade PC + mobile (pedido do iury em 15/12/2026).
+   Camada final sobre styles.css: não muda regra de negócio nem visual da
+   marca — só garante que todas as telas funcionem bem no celular
+   (360–430px) e no computador (lg+), sem rolagem horizontal, sem corte
+   e com formato de sistema de PC no PC. */
+
+/* ---------- Base: nada estoura a largura ---------- */
+html,
+body {
+  overflow-x: clip;
+}
+img,
+video,
+canvas,
+svg {
+  max-width: 100%;
+}
+textarea {
+  font-size: 16px; /* evita o zoom automático do iOS ao focar */
+}
+/* Diálogos (login, confirmações, edições) sempre dentro da tela,
+   com rolagem interna quando o conteúdo é maior que a altura. */
+[role="dialog"] {
+  max-width: calc(100vw - 24px);
+  max-height: calc(100svh - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* Tabelas rolam só dentro do bloco, nunca empurram a página. */
+.table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* ---------- Mobile: shell estável no iPhone ---------- */
+@media (max-width: 1023px) {
+  .app-shell {
+    /* svh = altura com as ferramentas do Safari visíveis; não muda
+       quando elas somem/aparecem, então a tela não pula (mesma lição
+       do Aprovaí #63). dvh mudava a cada rolagem. */
+    min-height: 100svh;
+    padding-bottom: calc(104px + env(safe-area-inset-bottom));
+  }
+  .bottom-nav {
+    max-width: none;
+    padding-inline: 6px;
+  }
+  .bottom-nav a {
+    height: 56px;
+    justify-content: center;
+  }
+  .bottom-nav .nav-label {
+    font-size: 10px;
+    line-height: 1;
+    white-space: nowrap;
+  }
+  /* Alvos de toque confortáveis nos botões de ícone das listas. */
+  .transaction-row > button,
+  .bill-row > button {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  /* Cabeçalho da página empilha em vez de espremer título e ação. */
+  .page-heading {
+    flex-wrap: wrap;
+  }
+  .page-heading > * {
+    min-width: 0;
+  }
+}
+
+@media (max-width: 430px) {
+  .app-header {
+    padding-inline: 14px;
+    gap: 8px;
+  }
+  .main-content {
+    padding-inline: 14px;
+  }
+  .brand {
+    font-size: 20px;
+  }
+  .account-label {
+    max-width: 84px;
+  }
+  h1 {
+    font-size: 26px;
+  }
+}
+
+/* ---------- PC: formato de sistema de PC ---------- */
+@media (min-width: 1024px) {
+  .app-shell {
+    min-height: 100svh;
+    /* Espaço da barra lateral; sem o respiro da barra inferior. */
+    padding-left: 232px;
+    padding-bottom: 32px;
+  }
+  .app-header,
+  .main-content,
+  .disclaimer {
+    max-width: 1440px;
+    padding-inline: 40px;
+  }
+  .main-content {
+    padding-top: 36px;
+  }
+  /* A navegação vira barra lateral fixa, com rótulo ao lado do ícone
+     e item ativo bem marcado — nada de barra de celular no PC. */
+  .bottom-nav {
+    left: 0;
+    top: 0;
+    bottom: 0;
+    transform: none;
+    width: 232px;
+    max-width: 232px;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 6px;
+    padding: 110px 14px 20px;
+    border: 0;
+    border-right: 1px solid var(--border);
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .bottom-nav > * {
+    min-width: 0;
+  }
+  .bottom-nav a {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 12px;
+    height: 48px;
+    padding-inline: 14px;
+    font-size: 14px;
+    font-weight: 550;
+    border-radius: 12px;
+  }
+  .bottom-nav a:hover {
+    background: var(--secondary);
+    color: var(--foreground);
+  }
+  .bottom-nav .nav-active {
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+  .bottom-nav .nav-icon {
+    width: 26px;
+    height: 26px;
+    flex: none;
+  }
+  .bottom-nav .launch-icon {
+    background: transparent;
+    color: inherit;
+  }
+  /* Bolinha do agente fora da barra lateral. */
+  .agent-fab-wrap {
+    left: 252px;
+    bottom: 24px;
+  }
+  /* Grades aproveitando a largura. */
+  .metrics-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .dashboard-grid {
+    gap: 28px;
+  }
+  /* Rolagem discreta no PC. */
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--muted-foreground) 35%, transparent);
+    border-radius: 8px;
+    border: 2px solid var(--background);
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+@media (min-width: 1600px) {
+  .app-header,
+  .main-content,
+  .disclaimer {
+    max-width: 1560px;
+  }
+}
+
+/* Impressão: sem navegação nem bolinha. */
+@media print {
+  .bottom-nav,
+  .agent-fab-wrap {
+    display: none !important;
+  }
+  .app-shell {
+    padding: 0;
+  }
+}
