@@ -31,6 +31,7 @@ import {
   Confirm,
   Disclosure,
 } from "@/components/plan/shared";
+import { TransactionSearch } from "@/components/plan/transaction-search";
 import {
   plannedDeposit,
   money,
@@ -1099,6 +1100,8 @@ function Dashboard() {
           )}
         </DialogContent>
       </Dialog>
+
+      <TransactionSearch transactions={p.transactions} onEdit={openEdit} />
 
       <section className="transactions-section month-payments-section">
         <SectionHeading title="Despesas do mês" aside={<span>SAÍDAS CONFIRMADAS</span>} />
