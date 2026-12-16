@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type CSSProperties } from "react";
 import { Pencil, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SectionHeading } from "@/components/plan/shared";
@@ -17,7 +17,7 @@ import {
 
 const MAX_RESULTS = 50;
 
-const controlStyle: React.CSSProperties = {
+const controlStyle: CSSProperties = {
   flex: "1 1 160px",
   minWidth: 0,
   minHeight: 44,
