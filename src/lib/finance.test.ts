@@ -163,7 +163,13 @@ describe("Regras do Plano Casa", () => {
     expect(parseDecimal("0,0568")).toBe(0.0568);
   });
   it("divide o valor total do recebimento pela quantidade de meses, sem alterar o modo parcela", () => {
-    const common = { date: "2027-01-10", source: "Mariane", description: "Compra", count: 3, groupId: "22222222-2222-4222-8222-222222222222" };
+    const common = {
+      date: "2027-01-10",
+      source: "Mariane",
+      description: "Compra",
+      count: 3,
+      groupId: "22222222-2222-4222-8222-222222222222",
+    };
     const total = buildReceivableInstallments({ ...common, amount: 300, amountMode: "total" });
     expect(total.map((entry) => entry.amount)).toEqual([100, 100, 100]);
     const monthly = buildReceivableInstallments({ ...common, amount: 100, amountMode: "installment" });
@@ -200,7 +206,11 @@ describe("Despesa compartilhada", () => {
     ]);
     const first = normalizeTransaction({ ...entries[0]!, id: "33333333-3333-4333-8333-333333333333" });
     expect(first.linkedExpenseId).toBe(expenseId);
-    expect(first.installment).toEqual({ groupId: "22222222-2222-4222-8222-222222222222", index: 1, total: 3 });
+    expect(first.installment).toEqual({
+      groupId: "22222222-2222-4222-8222-222222222222",
+      index: 1,
+      total: 3,
+    });
   });
 
   it("o a receber de Pix vai para o mês atual e o de cartão para o vencimento", () => {
