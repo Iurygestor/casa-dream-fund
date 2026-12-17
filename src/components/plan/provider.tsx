@@ -13,7 +13,6 @@ import {
   paymentInsertFields,
   splitExpenseAmong,
   sharedReceivableDate,
-  sharedReceivableDescription,
   buildSharedReceivableInstallments,
   findLinkedReceivables,
   buildReceivableInstallments,
@@ -405,7 +404,7 @@ export function PlanProvider({ children }: { children: ReactNode }) {
   const addReceivableInstallments = async (
     entry: { date: string; amount: number; source: string; description: string },
     count: number,
-    amountMode: "total" | "installment" = "total",
+    amountMode: "total" | "installment" = "installment",
   ) => {
     const account = requireUser();
     if (!account) return false;

@@ -59,7 +59,7 @@ function LaunchForm({ initialType, initialReceivable }: { initialType: Transacti
     [description, setDescription] = useState(""),
     [receivableSource, setReceivableSource] = useState(""),
     [receivableCount, setReceivableCount] = useState("1"),
-    [receivableAmountMode, setReceivableAmountMode] = useState<"total" | "installment">("total"),
+    [receivableAmountMode, setReceivableAmountMode] = useState<"total" | "installment">("installment"),
     [paymentMethod, setPaymentMethod] = useState<
       "none" | "pix" | "debito" | "dinheiro" | "credit_card"
     >("none"),

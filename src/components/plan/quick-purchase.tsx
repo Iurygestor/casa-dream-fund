@@ -85,12 +85,13 @@ export function QuickPurchase() {
     const total = parseDecimal(amount);
     if (!people.length || !Number.isFinite(total) || total <= 0) return null;
     try {
-      const monthlyTotal = installmentCount > 1 ? total / installmentCount : total;
+      const monthlyCount = paymentIsValidCard ? installmentCount : 1;
+      const monthlyTotal = monthlyCount > 1 ? total / monthlyCount : total;
       return { people, shares: splitExpenseAmong(monthlyTotal, people.length + 1) };
     } catch {
       return null;
     }
-  }, [amount, shareWith, installmentCount]);
+  }, [amount, shareWith, installmentCount, paymentIsValidCard]);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
