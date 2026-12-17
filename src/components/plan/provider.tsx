@@ -14,6 +14,7 @@ import {
   splitExpenseAmong,
   sharedReceivableDate,
   sharedReceivableDescription,
+  buildSharedReceivableInstallments,
   findLinkedReceivables,
   buildReceivableInstallments,
   findFutureReceivableInstallments,
@@ -89,6 +90,7 @@ type PlanContext = {
   addReceivableInstallments: (
     entry: { date: string; amount: number; source: string; description: string },
     count: number,
+    amountMode?: "total" | "installment",
   ) => Promise<boolean>;
   /** Exclui só esta parcela ou ela e as futuras pendentes do mesmo a receber. */
   removeReceivableInstallments: (id: string, scope: "one" | "future") => Promise<void>;
@@ -368,16 +370,19 @@ export function PlanProvider({ children }: { children: ReactNode }) {
       expenseId = await insertTransactionRow(account, { ...expense, amount: mine }, payment);
       if (!expenseId) throw new Error("Não foi possível identificar o lançamento salvo.");
       const card = payment?.method === "credit_card" ? query.data?.creditCards.find((c) => c.id === payment.cardId) : undefined;
+      const receivableCount = payment?.method === "credit_card" ? payment.installments : 1;
+      const receivableDate = sharedReceivableDate(expense.date, payment, card);
       for (const [index, person] of people.entries()) {
-        const receivableId = await insertTransactionRow(account, {
-          date: sharedReceivableDate(expense.date, payment, card),
-          type: "recebimento",
-          amount: shares[index + 1] ?? 0,
-          category: null,
-          description: sharedReceivableDescription(person, expense.description, expenseId),
-        }, undefined);
-        if (!receivableId) throw new Error("Não foi possível identificar um dos valores a receber.");
-        receivableIds.push(receivableId);
+        const entries = buildSharedReceivableInstallments({
+          date: receivableDate, amount: shares[index + 1] ?? 0, source: person,
+          description: expense.description, count: receivableCount,
+          groupId: crypto.randomUUID(), expenseId,
+        });
+        for (const entry of entries) {
+          const receivableId = await insertTransactionRow(account, entry, undefined);
+          if (!receivableId) throw new Error("Não foi possível identificar um dos valores a receber.");
+          receivableIds.push(receivableId);
+        }
       }
       await invalidate();
       toast.success(`Despesa dividida entre ${people.length + 1} pessoas. Sua parte: ${money(mine)}.`);
@@ -400,12 +405,13 @@ export function PlanProvider({ children }: { children: ReactNode }) {
   const addReceivableInstallments = async (
     entry: { date: string; amount: number; source: string; description: string },
     count: number,
+    amountMode: "total" | "installment" = "total",
   ) => {
     const account = requireUser();
     if (!account) return false;
     const insertedIds: string[] = [];
     try {
-      const entries = buildReceivableInstallments({ ...entry, count, groupId: crypto.randomUUID() });
+      const entries = buildReceivableInstallments({ ...entry, count, groupId: crypto.randomUUID(), amountMode });
       for (const installment of entries) {
         const id = await insertTransactionRow(account, installment, undefined);
         if (!id) throw new Error("Não foi possível identificar uma das parcelas.");

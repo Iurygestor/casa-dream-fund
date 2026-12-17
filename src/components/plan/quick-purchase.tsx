@@ -85,11 +85,12 @@ export function QuickPurchase() {
     const total = parseDecimal(amount);
     if (!people.length || !Number.isFinite(total) || total <= 0) return null;
     try {
-      return { people, shares: splitExpenseAmong(total, people.length + 1) };
+      const monthlyTotal = installmentCount > 1 ? total / installmentCount : total;
+      return { people, shares: splitExpenseAmong(monthlyTotal, people.length + 1) };
     } catch {
       return null;
     }
-  }, [amount, shareWith]);
+  }, [amount, shareWith, installmentCount]);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -266,8 +267,8 @@ export function QuickPurchase() {
                 {index < sharePreview.shares.length - 1 ? " · " : ""}
               </span>
             ))}
-            . Os valores das outras pessoas ficarão em “A receber”
-            {paymentIsValidCard ? " no mês do vencimento da fatura." : " neste mês."}
+            . O valor exibido é por parcela; cada pessoa terá um recebimento mensal
+            {paymentIsValidCard ? " a partir do vencimento da fatura." : " neste mês."}
           </p>
         )}
         <Button size="lg" type="submit" disabled={busy || p.loading}>
