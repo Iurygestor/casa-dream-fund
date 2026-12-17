@@ -59,6 +59,9 @@ function LaunchForm({ initialType, initialReceivable }: { initialType: Transacti
     [description, setDescription] = useState(""),
     [receivableSource, setReceivableSource] = useState(""),
     [receivableCount, setReceivableCount] = useState("1"),
+    [receivableAmountMode, setReceivableAmountMode] = useState<"total" | "installment">(
+      "installment",
+    ),
     [paymentMethod, setPaymentMethod] = useState<
       "none" | "pix" | "debito" | "dinheiro" | "credit_card"
     >("none"),
@@ -144,6 +147,7 @@ function LaunchForm({ initialType, initialReceivable }: { initialType: Transacti
               description: description.trim(),
             },
             receivableInstallments,
+            receivableAmountMode,
           )
         : await p.add(result.data, depositBonus, payment);
     setBusy(false);
@@ -216,12 +220,25 @@ function LaunchForm({ initialType, initialReceivable }: { initialType: Transacti
                   </select>
                 </label>
                 {Number(receivableCount) > 1 && (
+                  <label>
+                    Como informar o valor?
+                    <select
+                      value={receivableAmountMode}
+                      onChange={(e) =>
+                        setReceivableAmountMode(e.target.value as "total" | "installment")
+                      }
+                    >
+                      <option value="total">Valor total devido pela pessoa</option>
+                      <option value="installment">Valor de cada parcela mensal</option>
+                    </select>
+                  </label>
+                )}
+                {Number(receivableCount) > 1 && (
                   <p className="subtle-note" role="status">
-                    {receivableCount} parcelas de{" "}
-                    {Number.isFinite(parseDecimal(amount)) && parseDecimal(amount) > 0
-                      ? money(parseDecimal(amount))
-                      : "valor informado"}{" "}
-                    — uma neste mês e as próximas nos meses seguintes, cada uma marcável como
+                    {receivableAmountMode === "total"
+                      ? "O valor total será dividido entre as parcelas."
+                      : "O valor informado será repetido em cada parcela."}{" "}
+                    Uma neste mês e as próximas nos meses seguintes, cada uma marcável como
                     recebida separadamente.
                   </p>
                 )}
@@ -229,7 +246,11 @@ function LaunchForm({ initialType, initialReceivable }: { initialType: Transacti
             )}
             <div className="field-grid">
               <label>
-                {isReceivable && Number(receivableCount) > 1 ? "Valor de cada parcela" : "Valor"}
+                {isReceivable && Number(receivableCount) > 1
+                  ? receivableAmountMode === "total"
+                    ? "Valor total devido"
+                    : "Valor de cada parcela"
+                  : "Valor"}
                 <div className="amount-input">
                   <span>R$</span>
                   <input

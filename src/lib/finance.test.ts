@@ -36,6 +36,7 @@ import {
   receivableDetails,
   sharedReceivableDate,
   sharedReceivableDescription,
+  buildSharedReceivableInstallments,
   splitExpense,
   splitExpenseAmong,
   addMonthsClamped,
@@ -161,6 +162,19 @@ describe("Regras do Plano Casa", () => {
     expect(parseDecimal("1234.56")).toBe(1234.56);
     expect(parseDecimal("0,0568")).toBe(0.0568);
   });
+  it("divide o valor total do recebimento pela quantidade de meses, sem alterar o modo parcela", () => {
+    const common = {
+      date: "2027-01-10",
+      source: "Mariane",
+      description: "Compra",
+      count: 3,
+      groupId: "22222222-2222-4222-8222-222222222222",
+    };
+    const total = buildReceivableInstallments({ ...common, amount: 300, amountMode: "total" });
+    expect(total.map((entry) => entry.amount)).toEqual([100, 100, 100]);
+    const monthly = buildReceivableInstallments({ ...common, amount: 100, amountMode: "installment" });
+    expect(monthly.map((entry) => entry.amount)).toEqual([100, 100, 100]);
+  });
   it("rejeita lançamentos de valor zero ou negativo", () => {
     expect(transactionSchema.safeParse(row("aporte", 0)).success).toBe(false);
     expect(transactionSchema.safeParse(row("aporte", -1)).success).toBe(false);
@@ -179,6 +193,24 @@ describe("Despesa compartilhada", () => {
     expect(splitExpenseAmong(100, 3)).toEqual([33.34, 33.33, 33.33]);
     expect(splitExpenseAmong(10, 6)).toEqual([1.67, 1.67, 1.67, 1.67, 1.66, 1.66]);
     expect(splitExpenseAmong(10, 6).reduce((sum, value) => sum + value, 0)).toBe(10);
+  });
+
+  it("gera recebimentos compartilhados em meses separados e preserva os vínculos", () => {
+    const expenseId = "11111111-1111-4111-8111-111111111111";
+    const entries = buildSharedReceivableInstallments({
+      date: "2027-01-10", amount: 150, source: "Mariane", description: "Mercado",
+      count: 3, groupId: "22222222-2222-4222-8222-222222222222", expenseId,
+    });
+    expect(entries.map((entry) => [entry.date, entry.amount])).toEqual([
+      ["2027-01-10", 50], ["2027-02-10", 50], ["2027-03-10", 50],
+    ]);
+    const first = normalizeTransaction({ ...entries[0]!, id: "33333333-3333-4333-8333-333333333333" });
+    expect(first.linkedExpenseId).toBe(expenseId);
+    expect(first.installment).toEqual({
+      groupId: "22222222-2222-4222-8222-222222222222",
+      index: 1,
+      total: 3,
+    });
   });
 
   it("o a receber de Pix vai para o mês atual e o de cartão para o vencimento", () => {

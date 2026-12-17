@@ -985,6 +985,43 @@ export function sharedReceivableDate(
   return expenseDate;
 }
 
+/** Parcelas mensais da parte de uma pessoa em uma despesa compartilhada. */
+export function buildSharedReceivableInstallments(args: {
+  date: string;
+  amount: number;
+  source: string;
+  description: string;
+  count: number;
+  groupId: string;
+  expenseId: string;
+}): Omit<Transaction, "id">[] {
+  if (!Number.isFinite(args.amount) || args.amount <= 0) {
+    throw new Error("Informe um valor válido.");
+  }
+  if (!args.source.trim()) {
+    throw new Error("Informe de quem ou de onde você vai receber esse valor.");
+  }
+  if (!Number.isInteger(args.count) || args.count < 1 || args.count > 48) {
+    throw new Error("Informe entre 1 e 48 parcelas.");
+  }
+  const totalCents = Math.round(args.amount * 100);
+  const baseCents = Math.floor(totalCents / args.count);
+  const remainder = totalCents % args.count;
+  const prefix = `${RECEIVABLE_PREFIX}Fonte: ${args.source.trim()} | `;
+  const expenseMarker = ` [despesa:${args.expenseId}]`;
+  return Array.from({ length: args.count }, (_, i) => {
+    const installmentMarker = args.count > 1 ? ` [parcela:${args.groupId}:${i + 1}/${args.count}]` : "";
+    const maxDescription = Math.max(0, 500 - prefix.length - expenseMarker.length - installmentMarker.length);
+    const description = (args.description.trim() || "Despesa compartilhada").slice(0, maxDescription);
+    return {
+      date: addMonthsClamped(args.date, i),
+      type: "recebimento" as const,
+      amount: (baseCents + (i < remainder ? 1 : 0)) / 100,
+      category: null,
+      description: prefix + description + expenseMarker + installmentMarker,
+    };
+  });
+}
 /** Contas a receber vinculadas a uma despesa (despesa compartilhada). */
 export function findLinkedReceivables(transactions: Transaction[], expenseId: string): Transaction[] {
   return transactions.filter(
@@ -1032,16 +1069,20 @@ export function buildReceivableInstallments(args: {
   description: string;
   count: number;
   groupId: string;
+  amountMode?: "total" | "installment";
 }): Omit<Transaction, "id">[] {
   if (!Number.isFinite(args.amount) || args.amount <= 0) throw new Error("Informe um valor válido.");
   if (!args.source.trim()) throw new Error("Informe de quem ou de onde você vai receber esse valor.");
   if (!Number.isInteger(args.count) || args.count < 1 || args.count > 48) {
     throw new Error("Informe entre 1 e 48 vezes.");
   }
+  const totalCents = Math.round(args.amount * 100);
+  const baseCents = args.amountMode === "total" ? Math.floor(totalCents / args.count) : totalCents;
+  const remainder = args.amountMode === "total" ? totalCents % args.count : 0;
   return Array.from({ length: args.count }, (_, i) => ({
     date: addMonthsClamped(args.date, i),
     type: "recebimento" as const,
-    amount: roundCents(args.amount),
+    amount: (baseCents + (i < remainder ? 1 : 0)) / 100,
     category: null,
     description: receivableInstallmentDescription({
       source: args.source,
