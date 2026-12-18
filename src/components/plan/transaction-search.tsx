@@ -1,5 +1,5 @@
 import { useMemo, useState, type CSSProperties } from "react";
-import { Pencil, Search, X } from "lucide-react";
+import { Copy, Pencil, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SectionHeading } from "@/components/plan/shared";
 import {
@@ -14,6 +14,7 @@ import {
   filterTransactions,
   hasActiveSearch,
 } from "@/lib/transaction-search";
+import { canDuplicateTransaction } from "@/lib/duplicate-transaction";
 
 const MAX_RESULTS = 50;
 
@@ -37,9 +38,11 @@ const controlStyle: CSSProperties = {
 export function TransactionSearch({
   transactions,
   onEdit,
+  onDuplicate,
 }: {
   transactions: Transaction[];
   onEdit: (transaction: Transaction) => void;
+  onDuplicate: (transaction: Transaction) => void;
 }) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<Category | null>(null);
@@ -152,6 +155,17 @@ export function TransactionSearch({
                     {money(transaction.amount)}
                   </strong>
                   <div className="income-entry-actions">
+                    {canDuplicateTransaction(transaction) ? (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        title="Duplicar lançamento"
+                        aria-label={`Duplicar lançamento ${transaction.description || transaction.category || ""}`}
+                        onClick={() => onDuplicate(transaction)}
+                      >
+                        <Copy size={15} />
+                      </Button>
+                    ) : null}
                     <Button
                       variant="ghost"
                       size="icon"
