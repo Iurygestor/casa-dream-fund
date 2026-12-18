@@ -15,6 +15,7 @@ import {
   Wallet,
   Trash2,
   Pencil,
+  Copy,
   BellRing,
   ReceiptText,
   Download,
@@ -87,6 +88,11 @@ import {
   saveCategorizationRules,
 } from "@/lib/categorization";
 import { maybeLogReturnedWeek2 } from "@/lib/analytics";
+import {
+  canDuplicateTransaction,
+  duplicateDraft,
+  duplicatePayment,
+} from "@/lib/duplicate-transaction";
 // Despesa compartilhada: import separado — a lista de "@/lib/finance" é do #31/#32.
 import {
   findLinkedReceivables,
@@ -132,8 +138,12 @@ function Dashboard() {
   const [editSource, setEditSource] = useState("");
   const [editApplyFuture, setEditApplyFuture] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
+  // true = o diálogo está duplicando (cópia nova com data de hoje);
+  // false = editando o lançamento existente. Nada é gravado ao abrir.
+  const [duplicatingEntry, setDuplicatingEntry] = useState(false);
   const openEdit = (transaction: (typeof p.transactions)[number]) => {
     const normalized = normalizeTransaction(transaction);
+    setDuplicatingEntry(false);
     setEditingEntry(transaction);
     // A receber edita a descrição limpa e a fonte; o prefixo/marcador de
     // parcela são remontados ao salvar, sem quebrar o vínculo.
@@ -143,6 +153,19 @@ function Dashboard() {
     setEditAmount(String(transaction.amount).replace(".", ","));
     setEditDate(transaction.date);
     setEditCategory(transaction.category ?? "Outros");
+  };
+  // Abre o mesmo diálogo preenchido com os dados do lançamento e a data
+  // de hoje; a cópia só existe depois que ele confirma em "Salvar cópia".
+  const openDuplicate = (transaction: (typeof p.transactions)[number]) => {
+    const draft = duplicateDraft(transaction, isoDate());
+    setDuplicatingEntry(true);
+    setEditingEntry(transaction);
+    setEditDescription(draft.description);
+    setEditSource(draft.source);
+    setEditApplyFuture(false);
+    setEditAmount(String(draft.amount).replace(".", ","));
+    setEditDate(draft.date);
+    setEditCategory(draft.category ?? "Outros");
   };
   const [deletingBill, setDeletingBill] = useState<Bill | null>(null);
   const [detailBill, setDetailBill] = useState<Bill | null>(null);
@@ -938,6 +961,9 @@ function Dashboard() {
                   </div>
                   <strong className="transaction-value income-entry-value">+ {money(transaction.amount)}</strong>
                   <div className="income-entry-actions">
+                    <Button variant="ghost" size="icon" title="Duplicar receita" aria-label="Duplicar receita" onClick={() => openDuplicate(transaction)}>
+                      <Copy size={15} />
+                    </Button>
                     <Button variant="ghost" size="icon" title="Editar receita" aria-label="Editar receita" onClick={() => openEdit(transaction)}>
                       <Pencil size={15} />
                     </Button>
@@ -956,8 +982,8 @@ function Dashboard() {
 
       <Dialog open={!!editingEntry} onOpenChange={(open) => { if (!open && !savingEdit) setEditingEntry(null); }}>
         <DialogContent className="income-edit-dialog">
-          <DialogTitle>{editingEntry ? `Editar ${typeLabels[editingEntry.type].toLowerCase()}` : "Editar lançamento"}</DialogTitle>
-          <DialogDescription>Atualize a descrição, o valor, a data{editingEntry?.type === "despesa" ? " e a categoria" : ""} deste lançamento.</DialogDescription>
+          <DialogTitle>{editingEntry ? `${duplicatingEntry ? "Duplicar" : "Editar"} ${typeLabels[editingEntry.type].toLowerCase()}` : "Editar lançamento"}</DialogTitle>
+          <DialogDescription>{duplicatingEntry ? "Cópia com a data de hoje — confira descrição, valor e data. Nada é salvo até você confirmar; o lançamento original não muda." : <>Atualize a descrição, o valor, a data{editingEntry?.type === "despesa" ? " e a categoria" : ""} deste lançamento.</>}</DialogDescription>
           <form className="income-edit-form" onSubmit={async (event) => {
             event.preventDefault();
             if (!editingEntry) return;
@@ -968,6 +994,31 @@ function Dashboard() {
             if (editingReceivable && !editSource.trim()) return;
             setSavingEdit(true);
             try {
+              if (duplicatingEntry) {
+                const saved = editingReceivable
+                  ? await p.addReceivableInstallments(
+                      {
+                        date: editDate,
+                        amount,
+                        source: editSource.trim(),
+                        description: editDescription.trim(),
+                      },
+                      1,
+                    )
+                  : await p.add(
+                      {
+                        description: editDescription.trim(),
+                        amount,
+                        date: editDate,
+                        type: editingEntry.type,
+                        category: editingEntry.type === "despesa" ? editCategory : null,
+                      },
+                      false,
+                      duplicatePayment(editingEntry),
+                    );
+                if (saved) setEditingEntry(null);
+                return;
+              }
               if (editingReceivable) {
                 await p.updateReceivable(
                   editingEntry.id,
@@ -1017,7 +1068,8 @@ function Dashboard() {
             {editingEntry && isReceivable(editingEntry) ? (
               <>
                 <label>Fonte do recebimento<input value={editSource} onChange={(event) => setEditSource(event.target.value)} maxLength={120} required /></label>
-                {normalizeTransaction(editingEntry).installment &&
+                {!duplicatingEntry &&
+                normalizeTransaction(editingEntry).installment &&
                 findFutureReceivableInstallments(p.transactions, editingEntry.id).length > 1 ? (
                   <label className="checkbox-label">
                     <input
@@ -1041,7 +1093,7 @@ function Dashboard() {
             </div>
             <div className="income-edit-actions">
               <Button type="button" variant="outline" onClick={() => setEditingEntry(null)} disabled={savingEdit}>Cancelar</Button>
-              <Button type="submit" disabled={savingEdit}>{savingEdit ? "Salvando…" : "Salvar alterações"}</Button>
+              <Button type="submit" disabled={savingEdit}>{savingEdit ? "Salvando…" : duplicatingEntry ? "Salvar cópia" : "Salvar alterações"}</Button>
             </div>
           </form>
         </DialogContent>
@@ -1101,7 +1153,7 @@ function Dashboard() {
         </DialogContent>
       </Dialog>
 
-      <TransactionSearch transactions={p.transactions} onEdit={openEdit} />
+      <TransactionSearch transactions={p.transactions} onEdit={openEdit} onDuplicate={openDuplicate} />
 
       <section className="transactions-section month-payments-section">
         <SectionHeading title="Despesas do mês" aside={<span>SAÍDAS CONFIRMADAS</span>} />
@@ -1121,6 +1173,11 @@ function Dashboard() {
                   </div>
                   <strong className="transaction-value month-payment-value">− {money(transaction.amount)}</strong>
                   <div className="income-entry-actions">
+                    {canDuplicateTransaction(transaction) ? (
+                      <Button variant="ghost" size="icon" title="Duplicar despesa" aria-label={`Duplicar despesa ${transaction.category ?? ""}`} onClick={() => openDuplicate(transaction)}>
+                        <Copy size={15} />
+                      </Button>
+                    ) : null}
                     <Button variant="ghost" size="icon" title="Editar despesa" aria-label={`Editar despesa ${transaction.category ?? ""}`} onClick={() => openEdit(transaction)}>
                       <Pencil size={15} />
                     </Button>
